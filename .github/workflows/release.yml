@@ -266,7 +266,14 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p dist-desktop
-          find src-tauri/target/release/bundle -type f \( -name '*.AppImage' -o -name '*.AppImage.sig' -o -name '*.deb' -o -name '*.rpm' -o -name '*.tar.gz' -o -name '*.tar.gz.sig' -o -name 'latest.json' \) -print -exec cp {} dist-desktop/ \;
+          find src-tauri/target/release/bundle -type f \( \
+            -name '*.AppImage' -o -name '*.AppImage.sig' -o \
+            -name '*.AppImage.tar.gz' -o -name '*.AppImage.tar.gz.sig' -o \
+            -name '*.deb' -o -name '*.deb.sig' -o \
+            -name '*.rpm' -o -name '*.rpm.sig' -o \
+            -name '*.tar.gz' -o -name '*.tar.gz.sig' -o \
+            -name 'latest.json' \
+          \) -not -path '*/bundle/appimage/tools/*' -print -exec cp {} dist-desktop/ \;
           echo "Collected artifacts:"
           ls -lh dist-desktop
           # Require at least one updater signature and one bundle.
@@ -282,19 +289,19 @@ jobs:
         run: |
           $ErrorActionPreference = 'Stop'
           New-Item -ItemType Directory -Force -Path dist-desktop | Out-Null
-          $patterns = @('*.msi','*.msi.sig','*.exe','*.exe.sig','*.nsis.zip','*.nsis.zip.sig','*.zip','*.zip.sig','latest.json')
           $files = Get-ChildItem -Path src-tauri/target/release/bundle -Recurse -File | Where-Object {
-            foreach ($p in $patterns) { if ($_.Name -like $p) { return $true } }
-            return $false
+            $_.Name -match '\.(msi|exe|zip|sig|json)$'
           }
           if (-not $files) { throw 'No desktop artifacts found' }
           $files | ForEach-Object { Copy-Item $_.FullName -Destination dist-desktop -Force }
           Write-Host 'Collected artifacts:'
-          Get-ChildItem dist-desktop | Format-Table Name,Length
-          $sigs = Get-ChildItem dist-desktop -File -Filter *.sig
-          $bundles = Get-ChildItem dist-desktop -File | Where-Object { $_.Name -match '\.(msi|exe|zip)$' -and $_.Name -notmatch '\.sig$' }
+          Get-ChildItem dist-desktop | Sort-Object Name | Format-Table Name,Length
+          $sigs = Get-ChildItem dist-desktop -File | Where-Object { $_.Name -like '*.sig' }
+          $bundles = Get-ChildItem dist-desktop -File | Where-Object { $_.Name -match '\.(msi|exe|zip)$' -and $_.Name -notlike '*.sig' }
+          $updater = Get-ChildItem dist-desktop -File | Where-Object { $_.Name -match '\.(nsis\.zip|msi\.zip)$' -and $_.Name -notlike '*.sig' }
           if (-not $sigs) { throw 'Missing updater signature (.sig) artifacts' }
           if (-not $bundles) { throw 'Missing desktop bundle artifacts' }
+          if (-not $updater) { Write-Host 'Warning: no updater zip bundles found (nsis.zip/msi.zip); updater metadata may be incomplete.' }
 
       - name: Upload desktop workflow artifacts
         uses: actions/upload-artifact@v4
