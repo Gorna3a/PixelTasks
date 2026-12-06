@@ -1,9 +1,10 @@
-name: Release
+﻿name: Release
 
 on:
   push:
     tags:
       - "v*"
+  workflow_dispatch:
 
 permissions:
   contents: write
@@ -14,11 +15,10 @@ concurrency:
 
 env:
   APP_NAME: PixelTasks
-  ANDROID_BUILD_DIR: src-tauri/gen/android
 
 jobs:
   validate:
-    name: Validate version/tag
+    name: Validate version
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -29,10 +29,11 @@ jobs:
         with:
           node-version: 20
 
-      - name: Validate tag matches app version
+      - name: Validate version consistency
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
+          EVENT_NAME: ${{ github.event_name }}
         run: |
           set -euo pipefail
           TAG="${GITHUB_REF_NAME}"
@@ -42,87 +43,60 @@ jobs:
           CARGO_VERSION=$(node -p "require('fs').readFileSync('./src-tauri/Cargo.toml','utf8').match(/^version\s*=\s*\"([^\"]+)\"/m)[1]")
           ANDROID_NAME=$(node -p "require('fs').readFileSync('./src-tauri/gen/android/app/tauri.properties','utf8').match(/^tauri\\.android\\.versionName=(.*)$/m)[1].trim()")
           ANDROID_CODE=$(node -p "require('fs').readFileSync('./src-tauri/gen/android/app/tauri.properties','utf8').match(/^tauri\\.android\\.versionCode=(.*)$/m)[1].trim()")
-          echo "Tag version: $VERSION"
+          echo "Event: $EVENT_NAME"
+          echo "Ref name: $TAG"
           echo "package.json: $PKG_VERSION"
           echo "tauri.conf.json: $TAURI_VERSION"
           echo "Cargo.toml: $CARGO_VERSION"
           echo "tauri.properties versionName: $ANDROID_NAME"
           echo "tauri.properties versionCode: $ANDROID_CODE"
 
-          test "$PKG_VERSION" = "$VERSION"
-          test "$TAURI_VERSION" = "$VERSION"
-          test "$CARGO_VERSION" = "$VERSION"
-          test "$ANDROID_NAME" = "$VERSION"
+          # Always enforce internal version consistency.
+          test "$PKG_VERSION" = "$TAURI_VERSION"
+          test "$PKG_VERSION" = "$CARGO_VERSION"
+          test "$PKG_VERSION" = "$ANDROID_NAME"
 
           if ! [[ "$ANDROID_CODE" =~ ^[0-9]+$ ]]; then echo "Android versionCode must be a positive integer"; exit 1; fi
           if [ "$ANDROID_CODE" -lt 1 ]; then echo "Android versionCode must be >= 1"; exit 1; fi
-          if [ "$ANDROID_CODE" -le 1000 ] && [ "$VERSION" != "0.1.0" ]; then echo "Android versionCode must be greater than baseline 1000 for new releases"; exit 1; fi
 
-          # Enforce versionCode > previous published Android release versionCode (when a previous release exists).
-          PREV_RELEASE_JSON=$(curl -fsSL -H "Authorization: Bearer ${GH_TOKEN}" -H "Accept: application/vnd.github+json" "https://api.github.com/repos/${GITHUB_REPOSITORY}/releases/latest" || true)
-          PREV_TAG=$(printf '%s' "$PREV_RELEASE_JSON" | node -e "const fs=require('fs'); const d=JSON.parse(fs.readFileSync(0,'utf8')||'{}'); process.stdout.write(d.tag_name||'')" || true)
-          echo "Previous published release tag: ${PREV_TAG:-none}"
-          if [ -n "${PREV_TAG:-}" ] && [ "$PREV_TAG" != "$TAG" ]; then
-            PREV_APK_NAME=$(printf '%s' "$PREV_RELEASE_JSON" | node -e "const fs=require('fs'); const d=JSON.parse(fs.readFileSync(0,'utf8')||'{}'); const assets=Array.isArray(d.assets)?d.assets:[]; const apk=assets.find(a=>/android/i.test(String(a.name||''))&&/arm64|aarch64/i.test(String(a.name||''))&&/\\.apk$/i.test(String(a.name||'')))||assets.find(a=>/\\.apk$/i.test(String(a.name||''))); process.stdout.write(apk?String(apk.name):'')")
-            echo "Previous published Android APK asset: ${PREV_APK_NAME:-none}"
-            if [ -z "${PREV_APK_NAME:-}" ]; then
-              echo "Previous published release exists but no Android APK asset was found; cannot validate versionCode continuity safely."
-              exit 1
-            fi
+          if [ "$EVENT_NAME" = "push" ] && [[ "$GITHUB_REF" == refs/tags/v* ]]; then
+            echo "Production tag mode: validating tag matches version files."
+            test "$PKG_VERSION" = "$VERSION"
+            if [ "$ANDROID_CODE" -le 1000 ] && [ "$VERSION" != "0.1.0" ]; then echo "Android versionCode must be greater than baseline 1000 for new releases"; exit 1; fi
 
-            PREV_PROPS=$(curl -fsSL "https://raw.githubusercontent.com/${GITHUB_REPOSITORY}/${PREV_TAG}/src-tauri/gen/android/app/tauri.properties" || true)
-            PREV_CODE=$(printf '%s\n' "$PREV_PROPS" | node -e "const fs=require('fs'); const s=fs.readFileSync(0,'utf8'); const m=s.match(/^tauri\\.android\\.versionCode=(.*)$/m); process.stdout.write(m?m[1].trim():'')")
-            echo "Previous published Android versionCode (from tagged release source): ${PREV_CODE:-unknown}"
-            if [[ "$PREV_CODE" =~ ^[0-9]+$ ]]; then
-              if [ "$ANDROID_CODE" -le "$PREV_CODE" ]; then
-                echo "Android versionCode must be greater than previous published release versionCode ($PREV_CODE)."
+            # Enforce versionCode > previous published Android release versionCode (when a previous release exists).
+            PREV_RELEASE_JSON=$(curl -fsSL -H "Authorization: Bearer ${GH_TOKEN}" -H "Accept: application/vnd.github+json" "https://api.github.com/repos/${GITHUB_REPOSITORY}/releases/latest" || true)
+            PREV_TAG=$(printf '%s' "$PREV_RELEASE_JSON" | node -e "const fs=require('fs'); const d=JSON.parse(fs.readFileSync(0,'utf8')||'{}'); process.stdout.write(d.tag_name||'')" || true)
+            echo "Previous published release tag: ${PREV_TAG:-none}"
+            if [ -n "${PREV_TAG:-}" ] && [ "$PREV_TAG" != "$TAG" ]; then
+              PREV_APK_NAME=$(printf '%s' "$PREV_RELEASE_JSON" | node -e "const fs=require('fs'); const d=JSON.parse(fs.readFileSync(0,'utf8')||'{}'); const assets=Array.isArray(d.assets)?d.assets:[]; const apk=assets.find(a=>/android/i.test(String(a.name||''))&&/arm64|aarch64/i.test(String(a.name||''))&&/\\.apk$/i.test(String(a.name||'')))||assets.find(a=>/\\.apk$/i.test(String(a.name||''))); process.stdout.write(apk?String(apk.name):'')")
+              echo "Previous published Android APK asset: ${PREV_APK_NAME:-none}"
+              if [ -z "${PREV_APK_NAME:-}" ]; then
+                echo "Previous published release exists but no Android APK asset was found; cannot validate versionCode continuity safely."
                 exit 1
               fi
-            else
-              echo "Could not determine previous published Android versionCode; refusing to continue."
-              exit 1
-            fi
-          fi
 
-  create-release:
-    name: Create draft release
-    needs: validate
-    runs-on: ubuntu-latest
-    outputs:
-      release_id: ${{ steps.create.outputs.id }}
-      upload_url: ${{ steps.create.outputs.upload_url }}
-      tag_name: ${{ github.ref_name }}
-    steps:
-      - name: Create draft release
-        id: create
-        uses: actions/github-script@v7
-        with:
-          script: |
-            const tag = process.env.GITHUB_REF_NAME;
-            const { owner, repo } = context.repo;
-            try {
-              const existing = await github.rest.repos.getReleaseByTag({ owner, repo, tag });
-              core.setOutput('id', String(existing.data.id));
-              core.setOutput('upload_url', existing.data.upload_url);
-              return;
-            } catch (e) {
-              if (e.status !== 404) throw e;
-            }
-            const release = await github.rest.repos.createRelease({
-              owner,
-              repo,
-              tag_name: tag,
-              name: `PixelTasks ${tag}`,
-              draft: true,
-              prerelease: false,
-              generate_release_notes: true
-            });
-            core.setOutput('id', String(release.data.id));
-            core.setOutput('upload_url', release.data.upload_url);
+              PREV_PROPS=$(curl -fsSL "https://raw.githubusercontent.com/${GITHUB_REPOSITORY}/${PREV_TAG}/src-tauri/gen/android/app/tauri.properties" || true)
+              PREV_CODE=$(printf '%s\n' "$PREV_PROPS" | node -e "const fs=require('fs'); const s=fs.readFileSync(0,'utf8'); const m=s.match(/^tauri\\.android\\.versionCode=(.*)$/m); process.stdout.write(m?m[1].trim():'')")
+              echo "Previous published Android versionCode (from tagged release source): ${PREV_CODE:-unknown}"
+              if [[ "$PREV_CODE" =~ ^[0-9]+$ ]]; then
+                if [ "$ANDROID_CODE" -le "$PREV_CODE" ]; then
+                  echo "Android versionCode must be greater than previous published release versionCode ($PREV_CODE)."
+                  exit 1
+                fi
+              else
+                echo "Could not determine previous published Android versionCode; refusing to continue."
+                exit 1
+              fi
+            fi
+          else
+            echo "Manual/branch validation mode: skipping tag-vs-version comparison and release publication checks."
+            node scripts/check-version.mjs
+          fi
 
   build-android:
     name: Build Android APK (ARM64)
-    needs: [validate, create-release]
+    needs: validate
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -201,43 +175,23 @@ jobs:
           test -f "$APK"
           "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose --print-certs "$APK"
 
-      - name: Rename APK asset
+      - name: Prepare APK artifact
         shell: bash
         run: |
           set -euo pipefail
-          TAG="${GITHUB_REF_NAME}"
-          VERSION="${TAG#v}"
+          VERSION=$(node -p "require('./package.json').version")
           SRC="src-tauri/gen/android/app/build/outputs/apk/universal/release/app-universal-release.apk"
           OUT="PixelTasks-Android-arm64-v${VERSION}.apk"
           cp "$SRC" "$OUT"
-          echo "APK_ASSET=$OUT" >> "$GITHUB_ENV"
+          ls -lh "$OUT"
 
-      - name: Upload Android APK to release
-        uses: actions/github-script@v7
+      - name: Upload Android APK workflow artifact
+        uses: actions/upload-artifact@v4
         with:
-          script: |
-            const fs = require('fs');
-            const path = require('path');
-            const { owner, repo } = context.repo;
-            const release_id = Number('${{ needs.create-release.outputs.release_id }}');
-            const assetPath = process.env.APK_ASSET;
-            const name = path.basename(assetPath);
-            const data = fs.readFileSync(assetPath);
-            // remove existing asset with same name if rerunning
-            const assets = await github.rest.repos.listReleaseAssets({ owner, repo, release_id, per_page: 100 });
-            for (const asset of assets.data) {
-              if (asset.name === name) {
-                await github.rest.repos.deleteReleaseAsset({ owner, repo, asset_id: asset.id });
-              }
-            }
-            await github.rest.repos.uploadReleaseAsset({
-              owner,
-              repo,
-              release_id,
-              name,
-              data,
-              headers: { 'content-type': 'application/vnd.android.package-archive', 'content-length': data.length }
-            });
+          name: android-apk
+          path: PixelTasks-Android-arm64-v*.apk
+          if-no-files-found: error
+          retention-days: 14
 
       - name: Cleanup signing files
         if: always()
@@ -248,17 +202,15 @@ jobs:
 
   build-desktop:
     name: Build desktop (${{ matrix.label }})
-    needs: [validate, create-release]
+    needs: validate
     strategy:
       fail-fast: false
       matrix:
         include:
           - platform: ubuntu-22.04
             label: linux
-            rust_targets: ""
           - platform: windows-latest
             label: windows
-            rust_targets: ""
     runs-on: ${{ matrix.platform }}
     steps:
       - name: Checkout
@@ -287,24 +239,194 @@ jobs:
       - name: Install frontend dependencies
         run: npm ci
 
-      - name: Build and upload Tauri desktop updater artifacts
+      - name: Build Tauri desktop bundles (signed)
         uses: tauri-apps/tauri-action@v0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         with:
-          releaseId: ${{ needs.create-release.outputs.release_id }}
-          tagName: ${{ github.ref_name }}
-          releaseName: "PixelTasks ${{ github.ref_name }}"
-          releaseDraft: true
-          prerelease: false
-          includeUpdaterJson: true
           args: --config src-tauri/tauri.conf.json
 
-  publish-release:
-    name: Publish release (all platforms succeeded)
+      - name: Collect desktop artifacts (Linux)
+        if: matrix.platform == 'ubuntu-22.04'
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p dist-desktop
+          find src-tauri/target/release/bundle -type f \( -name '*.AppImage' -o -name '*.AppImage.sig' -o -name '*.deb' -o -name '*.rpm' -o -name '*.tar.gz' -o -name '*.tar.gz.sig' -o -name 'latest.json' \) -print -exec cp {} dist-desktop/ \;
+          echo "Collected artifacts:"
+          ls -lh dist-desktop
+          # Require at least one updater signature and one bundle.
+          shopt -s nullglob
+          sigs=(dist-desktop/*.sig)
+          bundles=(dist-desktop/*.AppImage dist-desktop/*.deb dist-desktop/*.rpm dist-desktop/*.tar.gz)
+          if [ ${#sigs[@]} -eq 0 ]; then echo "Missing updater signature (.sig) artifacts"; exit 1; fi
+          if [ ${#bundles[@]} -eq 0 ]; then echo "Missing desktop bundle artifacts"; exit 1; fi
+
+      - name: Collect desktop artifacts (Windows)
+        if: matrix.platform == 'windows-latest'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          New-Item -ItemType Directory -Force -Path dist-desktop | Out-Null
+          $patterns = @('*.msi','*.msi.sig','*.exe','*.exe.sig','*.nsis.zip','*.nsis.zip.sig','*.zip','*.zip.sig','latest.json')
+          $files = Get-ChildItem -Path src-tauri/target/release/bundle -Recurse -File | Where-Object {
+            foreach ($p in $patterns) { if ($_.Name -like $p) { return $true } }
+            return $false
+          }
+          if (-not $files) { throw 'No desktop artifacts found' }
+          $files | ForEach-Object { Copy-Item $_.FullName -Destination dist-desktop -Force }
+          Write-Host 'Collected artifacts:'
+          Get-ChildItem dist-desktop | Format-Table Name,Length
+          $sigs = Get-ChildItem dist-desktop -File -Filter *.sig
+          $bundles = Get-ChildItem dist-desktop -File | Where-Object { $_.Name -match '\.(msi|exe|zip)$' -and $_.Name -notmatch '\.sig$' }
+          if (-not $sigs) { throw 'Missing updater signature (.sig) artifacts' }
+          if (-not $bundles) { throw 'Missing desktop bundle artifacts' }
+
+      - name: Upload desktop workflow artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: desktop-${{ matrix.label }}
+          path: dist-desktop/*
+          if-no-files-found: error
+          retention-days: 14
+
+  create-release:
+    name: Create draft release (tag only)
+    needs: validate
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    outputs:
+      release_id: ${{ steps.create.outputs.id }}
+      tag_name: ${{ github.ref_name }}
+    steps:
+      - name: Create draft release
+        id: create
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const tag = process.env.GITHUB_REF_NAME;
+            const { owner, repo } = context.repo;
+            try {
+              const existing = await github.rest.repos.getReleaseByTag({ owner, repo, tag });
+              core.setOutput('id', String(existing.data.id));
+              return;
+            } catch (e) {
+              if (e.status !== 404) throw e;
+            }
+            const release = await github.rest.repos.createRelease({
+              owner,
+              repo,
+              tag_name: tag,
+              name: `PixelTasks ${tag}`,
+              draft: true,
+              prerelease: false,
+              generate_release_notes: true
+            });
+            core.setOutput('id', String(release.data.id));
+
+  upload-release-assets:
+    name: Upload release assets (tag only)
     needs: [create-release, build-android, build-desktop]
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download Android artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: android-apk
+          path: release-assets/android
+
+      - name: Download Linux desktop artifacts
+        uses: actions/download-artifact@v4
+        with:
+          name: desktop-linux
+          path: release-assets/linux
+
+      - name: Download Windows desktop artifacts
+        uses: actions/download-artifact@v4
+        with:
+          name: desktop-windows
+          path: release-assets/windows
+
+      - name: List release assets
+        shell: bash
+        run: |
+          set -euo pipefail
+          find release-assets -type f -maxdepth 3 -print | sort
+
+      - name: Generate latest.json (if missing)
+        shell: bash
+        env:
+          TAG_NAME: ${{ github.ref_name }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          if [ -f release-assets/linux/latest.json ]; then cp release-assets/linux/latest.json release-assets/latest.json; fi
+          if [ -f release-assets/windows/latest.json ]; then cp release-assets/windows/latest.json release-assets/latest.json; fi
+          if [ -f release-assets/latest.json ]; then
+            echo "latest.json already present"
+            exit 0
+          fi
+          VERSION="${TAG_NAME#v}"
+          PUB_DATE=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+          LINUX_SIG=$(ls release-assets/linux/*.AppImage.sig 2>/dev/null | head -n1 || true)
+          WIN_SIG=$(ls release-assets/windows/*.nsis.zip.sig 2>/dev/null | head -n1 || ls release-assets/windows/*.msi.sig 2>/dev/null | head -n1 || ls release-assets/windows/*.exe.sig 2>/dev/null | head -n1 || true)
+          LINUX_ASSET=$(basename "$(ls release-assets/linux/*.AppImage 2>/dev/null | head -n1 || true)" 2>/dev/null || true)
+          WIN_ASSET=$(basename "$(ls release-assets/windows/*.nsis.zip 2>/dev/null | head -n1 || ls release-assets/windows/*.msi 2>/dev/null | head -n1 || ls release-assets/windows/*.exe 2>/dev/null | head -n1 || true)" 2>/dev/null || true)
+          export VERSION PUB_DATE LINUX_SIG WIN_SIG LINUX_ASSET WIN_ASSET
+          node -e "const fs=require('fs'); const v=process.env.VERSION; const pub=process.env.PUB_DATE; const repo=process.env.REPO; const tag=process.env.TAG_NAME; const linuxAsset=process.env.LINUX_ASSET||''; const winAsset=process.env.WIN_ASSET||''; const linuxSig=process.env.LINUX_SIG?fs.readFileSync(process.env.LINUX_SIG,'utf8').trim():''; const winSig=process.env.WIN_SIG?fs.readFileSync(process.env.WIN_SIG,'utf8').trim():''; const platforms={}; if(linuxAsset&&linuxSig) platforms['linux-x86_64']={signature:linuxSig,url:'https://github.com/'+repo+'/releases/download/'+tag+'/'+linuxAsset}; if(winAsset&&winSig) platforms['windows-x86_64']={signature:winSig,url:'https://github.com/'+repo+'/releases/download/'+tag+'/'+winAsset}; if(!Object.keys(platforms).length){console.error('Could not generate latest.json: missing platform assets/signatures'); process.exit(1);} fs.writeFileSync('release-assets/latest.json', JSON.stringify({version:v,notes:'See GitHub release notes.',pub_date:pub,platforms},null,2)); console.log('generated latest.json');"
+          cat release-assets/latest.json
+
+      - name: Upload assets to draft release
+        uses: actions/github-script@v7
+        env:
+          RELEASE_ID: ${{ needs.create-release.outputs.release_id }}
+        with:
+          script: |
+            const fs = require('fs');
+            const path = require('path');
+            const { owner, repo } = context.repo;
+            const release_id = Number(process.env.RELEASE_ID);
+            const roots = ['release-assets/android', 'release-assets/linux', 'release-assets/windows', 'release-assets'];
+            const files = [];
+            for (const root of roots) {
+              if (!fs.existsSync(root)) continue;
+              for (const entry of fs.readdirSync(root)) {
+                const full = path.join(root, entry);
+                if (fs.statSync(full).isFile()) files.push(full);
+              }
+            }
+            if (!files.length) {
+              core.setFailed('No build artifacts found to upload.');
+              return;
+            }
+            const existing = await github.rest.repos.listReleaseAssets({ owner, repo, release_id, per_page: 100 });
+            for (const file of files) {
+              const name = path.basename(file);
+              for (const asset of existing.data) {
+                if (asset.name === name) {
+                  await github.rest.repos.deleteReleaseAsset({ owner, repo, asset_id: asset.id });
+                }
+              }
+              const data = fs.readFileSync(file);
+              const contentType = name.endsWith('.apk') ? 'application/vnd.android.package-archive' : 'application/octet-stream';
+              await github.rest.repos.uploadReleaseAsset({
+                owner,
+                repo,
+                release_id,
+                name,
+                data,
+                headers: { 'content-type': contentType, 'content-length': data.length }
+              });
+              core.info(`Uploaded ${name}`);
+            }
+
+  publish-release:
+    name: Publish release (tag only)
+    needs: [create-release, upload-release-assets, build-android, build-desktop]
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     steps:
       - name: Publish draft release
@@ -323,9 +445,12 @@ jobs:
               core.setFailed(`Missing required release assets: ${missing.join(', ')}`);
               return;
             }
-            const hasUpdater = names.some(n => n === 'latest.json') || names.some(n => n.endsWith('.sig'));
-            if (!hasUpdater) {
-              core.setFailed('Missing desktop updater artifacts/latest.json. Not publishing incomplete release.');
+            const hasUpdaterSig = names.some(n => n.endsWith('.sig'));
+            const hasLatestJson = names.some(n => n === 'latest.json');
+            const hasLinux = names.some(n => n.endsWith('.AppImage') || n.endsWith('.deb') || n.endsWith('.rpm'));
+            const hasWindows = names.some(n => n.endsWith('.msi') || n.endsWith('.exe') || n.endsWith('.nsis.zip'));
+            if (!hasUpdaterSig || !hasLatestJson || !hasLinux || !hasWindows) {
+              core.setFailed(`Missing required platform/updater artifacts. sig=${hasUpdaterSig} latestJson=${hasLatestJson} linux=${hasLinux} windows=${hasWindows}`);
               return;
             }
             await github.rest.repos.updateRelease({ owner, repo, release_id, draft: false, prerelease: false });

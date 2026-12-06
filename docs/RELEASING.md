@@ -1,4 +1,4 @@
-# Releasing PixelTasks
+﻿# Releasing PixelTasks
 
 This document describes the production release process for PixelTasks (Android + Windows + Linux).
 
@@ -94,14 +94,50 @@ Then copy the **public key** into `src-tauri/tauri.conf.json` (`plugins.updater.
 ## GitHub Actions release automation
 
 Workflow: `.github/workflows/release.yml`  
-Trigger: push tag matching `v*` (example: `v0.2.0`)
+Triggers:
+- `workflow_dispatch` (manual validation run, **no publishing**)
+- `push` tag matching `v*` (production release run)
+
+### Manual validation run (`workflow_dispatch`)
+
+Use this to validate production signing/builds without creating a release.
+
+Steps:
+1. GitHub -> Actions -> **Release** workflow.
+2. Click **Run workflow**.
+3. Select branch `main` (or the branch to validate).
+4. Run the workflow.
+
+What it does:
+- Validates version consistency (`npm run version:check` / version file alignment).
+- Builds Android ARM64 release APK using the configured signing secrets.
+- Verifies APK signature with `apksigner`.
+- Builds Windows and Linux desktop bundles with Tauri signing.
+- Collects desktop bundles and updater `.sig` artifacts.
+- Uploads downloadable workflow artifacts (no GitHub Release).
+
+What it does **not** do:
+- No draft GitHub Release.
+- No release asset uploads.
+- No publish.
+- No tag creation.
+
+Download artifacts from the workflow run page:
+- `android-apk` (signed APK)
+- `desktop-windows` (Windows bundles + `.sig`, and `latest.json` if generated)
+- `desktop-linux` (Linux bundles + `.sig`, and `latest.json` if generated)
+
+### Production release run (tag `v*`)
 
 The workflow:
-1. Validates tag/version consistency (`package.json`, `tauri.conf.json`, `Cargo.toml`, Android `tauri.properties`).
-2. Creates a **draft** GitHub Release.
-3. Builds Android ARM64 release APK, decodes keystore from secrets, signs APK, verifies signature, uploads APK.
-4. Builds Windows/Linux desktop artifacts with `tauri-action` and uploads updater artifacts (`latest.json`, signatures, installers/bundles).
-5. Publishes the release only if required assets are present (fails without publishing if required builds/assets are missing).
+1. Validates tag/version consistency (`package.json`, `tauri.conf.json`, `Cargo.toml`, Android `tauri.properties`) and versionCode continuity checks.
+2. Builds Android ARM64 release APK and verifies signature.
+3. Builds Windows/Linux desktop artifacts with Tauri signing.
+4. Creates a **draft** GitHub Release for the tag.
+5. Uploads build artifacts to the draft release.
+6. Publishes the release only if required assets are present.
+
+Publishing is gated by `github.event_name == 'push'` and `refs/tags/v*` and only runs after successful build/upload jobs.
 
 ## Required GitHub repository secrets
 
@@ -140,14 +176,14 @@ Paste the clipboard value into the `ANDROID_KEYSTORE_BASE64` GitHub secret, then
    ```
 6. Watch GitHub Actions `Release` workflow.
 7. Confirm draft assets are uploaded and the workflow publishes the release.
-8. Verify release assets (Android APK name, desktop bundles, `latest.json`).
+8. Verify release assets (Android APK name, desktop bundles, updater signatures/metadata).
 9. Test in-app updater on a real device/desktop install.
 
 ## Release asset naming (expected)
 
 - Android: `PixelTasks-Android-arm64-vX.Y.Z.apk`
 - Desktop: Tauri-generated installer/bundle names + updater signatures
-- Updater metadata: `latest.json` (used by desktop updater endpoint)
+- Updater metadata: `latest.json` (expected in tag/release publishing flow; may not be present in manual validation runs)
 
 ## Update system behavior
 
