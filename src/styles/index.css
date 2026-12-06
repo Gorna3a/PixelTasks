@@ -1,0 +1,28 @@
+@import "tailwindcss";
+@import "./fonts.css";
+@import "./tokens.css";
+@import "./base.css";
+@import "./components.css";
+
+@theme inline {
+  --font-sans: "JetBrains Mono", ui-monospace, monospace;
+  --font-mono: "JetBrains Mono", ui-monospace, monospace;
+  --font-pixel: "Press Start 2P", ui-monospace, monospace;
+  --font-display: "Silkscreen", "Press Start 2P", monospace;
+
+  --color-page: var(--pt-bg);
+  --color-surface: var(--pt-surface);
+  --color-surface-2: var(--pt-surface-2);
+  --color-fg: var(--pt-fg);
+  --color-muted: var(--pt-muted);
+  --color-accent: var(--pt-accent);
+  --color-accent-hover: var(--pt-accent-hover);
+  --color-orange: var(--pt-orange);
+  --color-yellow: var(--pt-yellow);
+  --color-line: var(--pt-border);
+  --color-ink: var(--pt-on-accent);
+
+  --shadow-pixel: 4px 4px 0 0 var(--pt-shadow);
+  --shadow-pixel-sm: 3px 3px 0 0 var(--pt-shadow);
+  --shadow-pixel-lg: 6px 6px 0 0 var(--pt-shadow);
+}

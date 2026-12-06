@@ -1,0 +1,129 @@
+import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  assignTaskToProjectInList,
+  buildTask,
+  deleteTaskFromList,
+  loadTasks,
+  moveTaskToStatusInList,
+  persistTasks,
+  toggleTaskInList,
+  updateTaskInList,
+} from "../services/taskService";
+import type { Task, TaskDraft, TaskStatus } from "../types";
+
+type TaskStatusValue = TaskStatus;
+
+export function useTasks() {
+  const [tasks, setTasks] = useState<Task[]>([]);
+  const [status, setStatus] = useState<"idle" | "loading" | "ready" | "error">("idle");
+  const [error, setError] = useState<string | null>(null);
+  const [saveError, setSaveError] = useState<string | null>(null);
+
+  const tasksRef = useRef<Task[]>([]);
+  tasksRef.current = tasks;
+
+  const commitTasks = useCallback(async (next: Task[]) => {
+    tasksRef.current = next;
+    setTasks(next);
+    try {
+      await persistTasks(next);
+      setSaveError(null);
+    } catch {
+      setSaveError("Local task storage failed. Changes are kept for this session.");
+    }
+  }, []);
+
+  useEffect(() => {
+    let cancelled = false;
+
+    loadTasks()
+      .then((loaded) => {
+        if (cancelled) return;
+        tasksRef.current = loaded;
+        setTasks(loaded);
+        setStatus("ready");
+      })
+      .catch(() => {
+        if (cancelled) return;
+        setError("Task data could not be loaded from local storage.");
+        setStatus("error");
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const createTask = useCallback(
+    async (draft: TaskDraft): Promise<Task> => {
+      const task = buildTask(draft);
+      await commitTasks([task, ...tasksRef.current]);
+      return task;
+    },
+    [commitTasks],
+  );
+
+  const updateTask = useCallback(
+    async (
+      id: string,
+      changes: Partial<Pick<TaskDraft, "title" | "description" | "priority" | "dueDate">>,
+    ) => {
+      const next = updateTaskInList(tasksRef.current, id, changes);
+      if (next === tasksRef.current) return null;
+      await commitTasks(next);
+      return tasksRef.current.find((task) => task.id === id) ?? null;
+    },
+    [commitTasks],
+  );
+
+  const toggleTask = useCallback(
+    async (id: string) => {
+      const next = toggleTaskInList(tasksRef.current, id);
+      if (next === tasksRef.current) return null;
+      await commitTasks(next);
+      return tasksRef.current.find((task) => task.id === id) ?? null;
+    },
+    [commitTasks],
+  );
+
+  const moveTaskStatus = useCallback(
+    async (id: string, status: TaskStatusValue) => {
+      const next = moveTaskToStatusInList(tasksRef.current, id, status);
+      if (next === tasksRef.current) return null;
+      await commitTasks(next);
+      return tasksRef.current.find((task) => task.id === id) ?? null;
+    },
+    [commitTasks],
+  );
+
+  const assignTaskToProject = useCallback(
+    async (id: string, projectId: string | null) => {
+      const next = assignTaskToProjectInList(tasksRef.current, id, projectId);
+      if (next === tasksRef.current) return;
+      await commitTasks(next);
+    },
+    [commitTasks],
+  );
+
+  const deleteTask = useCallback(
+    async (id: string) => {
+      const next = deleteTaskFromList(tasksRef.current, id);
+      if (next === tasksRef.current) return;
+      await commitTasks(next);
+    },
+    [commitTasks],
+  );
+
+  return {
+    tasks,
+    status,
+    error,
+    saveError,
+    createTask,
+    updateTask,
+    toggleTask,
+    moveTaskStatus,
+    assignTaskToProject,
+    deleteTask,
+  };
+}

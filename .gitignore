@@ -1,0 +1,49 @@
+﻿# Logs
+logs
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+lerna-debug.log*
+
+# Dependencies / build outputs
+node_modules/
+dist/
+dist-ssr/
+target/
+
+# Local env / machine-specific files
+*.local
+.env
+.env.*
+!.env.example
+local.properties
+keystore.properties
+
+# Signing / credentials (never commit)
+*.keystore
+*.jks
+*.p12
+*.pem
+*.key
+*.mobileprovision
+
+# Android / packaging artifacts
+*.apk
+*.aab
+
+# Editor directories and files
+.vscode/*
+!.vscode/extensions.json
+.idea/
+.DS_Store
+Thumbs.db
+*.suo
+*.ntvs*
+*.njsproj
+*.sln
+*.sw?
+
+# Rust / Tauri generated schema cache
+/src-tauri/gen/schemas

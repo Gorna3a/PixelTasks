@@ -1,0 +1,48 @@
+export type TaskPriority = "high" | "medium" | "low";
+
+export type TaskProgress = "in-progress" | "next-up" | "queued";
+
+export type TaskStatus = "todo" | "in_progress" | "done";
+
+export type TaskFilter = "all" | "active" | "completed";
+
+export type TaskSort = "created" | "due" | "priority";
+
+export interface TaskPreview {
+  id: string;
+  title: string;
+  project: string;
+  dueLabel: string;
+  priority: TaskPriority;
+  progress: TaskProgress;
+}
+
+export interface TaskStat {
+  id: string;
+  label: string;
+  value: number;
+  note: string;
+  tone: "accent" | "orange" | "yellow";
+  ratio?: number;
+}
+
+export interface Task {
+  id: string;
+  title: string;
+  description: string | null;
+  priority: TaskPriority;
+  completed: boolean;
+  createdAt: string;
+  updatedAt: string;
+  dueDate: string | null;
+  projectId?: string | null;
+  status: TaskStatus;
+}
+
+export interface TaskDraft {
+  title: string;
+  description: string;
+  priority: TaskPriority;
+  dueDate: string | null;
+  projectId?: string | null;
+}

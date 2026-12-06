@@ -1,0 +1,46 @@
+:root,
+[data-theme="light"] {
+  color-scheme: light;
+
+  /* PixelCode light palette */
+  --pt-bg: #d6cfbc;
+  --pt-surface: #efe9d9;
+  --pt-surface-2: #cfc8b5;
+  --pt-fg: #161616;
+  --pt-muted: #6b6560;
+  --pt-accent: #a6e000;
+  --pt-accent-hover: #7aa800;
+  --pt-orange: #ff6b1a;
+  --pt-yellow: #ffe600;
+
+  /* Structural tokens */
+  --pt-border: #161616;
+  --pt-shadow: #161616;
+  --pt-on-accent: #161616;
+  --pt-backdrop: #c8c0ac;
+  --pt-grid-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24'%3E%3Cpath d='M24 0H0V24' fill='none' stroke='%23161616' stroke-opacity='.055'/%3E%3C/svg%3E");
+  --pt-scanline-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='4' height='4'%3E%3Crect width='4' height='1' fill='%23161616' opacity='.055'/%3E%3C/svg%3E");
+}
+
+[data-theme="dark"] {
+  color-scheme: dark;
+
+  /* PixelCode dark palette */
+  --pt-bg: #0f100e;
+  --pt-surface: #1c1e1a;
+  --pt-surface-2: #252822;
+  --pt-fg: #dde6c8;
+  --pt-muted: #8a9a7b;
+  --pt-accent: #bfff00;
+
+  /* Dark-theme derived interaction tones */
+  --pt-accent-hover: #a6e000;
+  --pt-orange: #ff6b1a;
+  --pt-yellow: #ffe600;
+  --pt-border: #2e312a;
+  --pt-shadow: #050604;
+  --pt-on-accent: #161616;
+  --pt-backdrop: #080906;
+  --pt-grid-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24'%3E%3Cpath d='M24 0H0V24' fill='none' stroke='%23DDE6C8' stroke-opacity='.045'/%3E%3C/svg%3E");
+  --pt-scanline-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='4' height='4'%3E%3Crect width='4' height='1' fill='%23DDE6C8' opacity='.04'/%3E%3C/svg%3E");
+}
