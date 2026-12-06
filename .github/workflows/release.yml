@@ -41,6 +41,10 @@ jobs:
           PKG_VERSION=$(node -p "require('./package.json').version")
           TAURI_VERSION=$(node -p "require('./src-tauri/tauri.conf.json').version")
           CARGO_VERSION=$(node -p "require('fs').readFileSync('./src-tauri/Cargo.toml','utf8').match(/^version\s*=\s*\"([^\"]+)\"/m)[1]")
+          if [ ! -f "./src-tauri/gen/android/app/tauri.properties" ]; then
+            echo "Missing src-tauri/gen/android/app/tauri.properties. Ensure it is committed (versionName/versionCode)."
+            exit 1
+          fi
           ANDROID_NAME=$(node -p "require('fs').readFileSync('./src-tauri/gen/android/app/tauri.properties','utf8').match(/^tauri\\.android\\.versionName=(.*)$/m)[1].trim()")
           ANDROID_CODE=$(node -p "require('fs').readFileSync('./src-tauri/gen/android/app/tauri.properties','utf8').match(/^tauri\\.android\\.versionCode=(.*)$/m)[1].trim()")
           echo "Event: $EVENT_NAME"

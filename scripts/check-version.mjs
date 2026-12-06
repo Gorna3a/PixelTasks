@@ -16,7 +16,12 @@ function fail(msg) {
 const pkg = readJson("package.json");
 const tauri = readJson("src-tauri/tauri.conf.json");
 const cargo = readText("src-tauri/Cargo.toml");
-const androidProps = readText("src-tauri/gen/android/app/tauri.properties");
+const androidPropsPath = "src-tauri/gen/android/app/tauri.properties";
+if (!fs.existsSync(androidPropsPath)) {
+  console.error(`VERSION CHECK FAILED: Missing ${androidPropsPath}. This file must be committed (contains Android versionName/versionCode).`);
+  process.exit(1);
+}
+const androidProps = readText(androidPropsPath);
 
 const cargoVersion = cargo.match(/^version\s*=\s*"([^"]+)"/m)?.[1];
 const androidName = androidProps.match(/^tauri\.android\.versionName=(.*)$/m)?.[1]?.trim();
