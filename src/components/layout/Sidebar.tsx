@@ -1,6 +1,8 @@
 import { ArrowUpRight } from "lucide-react";
+import { useEffect, useState } from "react";
 import { NAV_ITEMS } from "../../config/navigation";
 import { cn } from "../../lib/cn";
+import { getCurrentVersion } from "../../services/updateService";
 import type { PageId } from "../../types";
 import { Logo } from "../ui/Logo";
 
@@ -10,6 +12,12 @@ interface SidebarProps {
 }
 
 export function Sidebar({ currentPage, onNavigate }: SidebarProps) {
+  const [version, setVersion] = useState("0.1.0");
+
+  useEffect(() => {
+    void getCurrentVersion().then(setVersion).catch(() => {});
+  }, []);
+
   return (
     <aside
       aria-label="Desktop navigation"
@@ -94,7 +102,7 @@ export function Sidebar({ currentPage, onNavigate }: SidebarProps) {
             <ArrowUpRight size={12} aria-hidden="true" />
             Local-first
           </p>
-          <p className="font-pixel text-[8px] leading-none text-muted">v0.1.0</p>
+          <p className="font-pixel text-[8px] leading-none text-muted">v{version}</p>
         </div>
       </div>
     </aside>

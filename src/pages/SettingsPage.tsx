@@ -1,11 +1,32 @@
-import { Check, Database, Laptop, Smartphone } from "lucide-react";
-import { useEffect, useState } from "react";
+import { Check, Database, Download, Laptop, RefreshCw, Smartphone } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
 import { useTheme } from "../hooks/useTheme";
 import { cn } from "../lib/cn";
 import { appStorage, getStorageDiagnostics } from "../services/storage";
 import type { StorageDiagnostics } from "../services/storage";
+import {
+  ANDROID_RELEASE_CERT_SHA256,
+  checkAndroidUpdate,
+  checkDesktopUpdateInfo,
+  cleanVersion,
+  downloadAndroidApk,
+  downloadAndInstallDesktopUpdate,
+  formatBytes,
+  getCurrentVersion,
+  getExpectedAndroidPackage,
+  getRuntimePlatform,
+  installAndroidApk,
+  openReleasePage,
+  relaunchApp,
+  type DesktopUpdate,
+  type ReleaseInfo,
+  type UpdatePlatform,
+  type UpdateProgress,
+  type UpdateStatus,
+} from "../services/updateService";
 import type { Theme } from "../types";
 import { Badge } from "../components/ui/Badge";
+import { Button } from "../components/ui/Button";
 import { PageHeader } from "../components/ui/PageHeader";
 import { Panel } from "../components/ui/Panel";
 import { SectionHeading } from "../components/ui/SectionHeading";
@@ -47,13 +68,52 @@ const themeOptions: ThemeOption[] = [
   },
 ];
 
+const LAST_UPDATE_CHECK_KEY = "pixeltasks:lastUpdateCheckAt";
+
 function formatDriver(driver: string): string {
   return driver.replace(/-/g, " ");
+}
+
+function formatDateTime(value: string | null): string {
+  if (!value) return "Never";
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return "Never";
+  return date.toLocaleString();
+}
+
+function statusLabel(status: UpdateStatus, available: boolean): string {
+  switch (status) {
+    case "checking":
+      return "Checking...";
+    case "downloading":
+      return "Downloading update";
+    case "installing":
+      return "Installing update";
+    case "installed":
+      return "Update installed";
+    case "available":
+      return "Update available";
+    case "up-to-date":
+      return "Up to date";
+    case "error":
+      return "Update check failed";
+    default:
+      return available ? "Update available" : "Ready";
+  }
 }
 
 export function SettingsPage() {
   const { theme, setTheme } = useTheme();
   const [storage, setStorage] = useState<StorageDiagnostics>(() => getStorageDiagnostics());
+  const [currentVersion, setCurrentVersion] = useState("0.1.0");
+  const [platform, setPlatform] = useState<UpdatePlatform>("unknown");
+  const [updateStatus, setUpdateStatus] = useState<UpdateStatus>("idle");
+  const [updateMessage, setUpdateMessage] = useState<string | null>(null);
+  const [availableRelease, setAvailableRelease] = useState<ReleaseInfo | null>(null);
+  const [desktopUpdate, setDesktopUpdate] = useState<DesktopUpdate>(null);
+  const desktopUpdateRef = useRef<DesktopUpdate>(null);
+  const [progress, setProgress] = useState<UpdateProgress | null>(null);
+  const [lastCheckedAt, setLastCheckedAt] = useState<string | null>(() => localStorage.getItem(LAST_UPDATE_CHECK_KEY));
 
   useEffect(() => {
     let cancelled = false;
@@ -67,12 +127,160 @@ export function SettingsPage() {
     };
   }, []);
 
+  useEffect(() => {
+    let cancelled = false;
+    void (async () => {
+      const [version, detectedPlatform] = await Promise.all([getCurrentVersion(), getRuntimePlatform()]);
+      if (cancelled) return;
+      setCurrentVersion(version);
+      setPlatform(detectedPlatform);
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  async function closeDesktopUpdate(update: DesktopUpdate) {
+    if (update) {
+      try {
+        await update.close();
+      } catch {
+        // ignore close errors
+      }
+    }
+  }
+
+  useEffect(() => {
+    return () => {
+      void closeDesktopUpdate(desktopUpdateRef.current);
+    };
+  }, []);
+
+  async function handleCheckForUpdates() {
+    setUpdateStatus("checking");
+    setUpdateMessage(null);
+    setProgress(null);
+
+    try {
+      const previousDesktopUpdate = desktopUpdateRef.current;
+      desktopUpdateRef.current = null;
+      setDesktopUpdate(null);
+      await closeDesktopUpdate(previousDesktopUpdate);
+      const version = await getCurrentVersion();
+      setCurrentVersion(version);
+      const detectedPlatform = await getRuntimePlatform();
+      setPlatform(detectedPlatform);
+
+      if (detectedPlatform === "android") {
+        const { release, available } = await checkAndroidUpdate(version);
+        setLastCheckedAt(new Date().toISOString());
+        localStorage.setItem(LAST_UPDATE_CHECK_KEY, new Date().toISOString());
+        if (available) {
+          setAvailableRelease(release);
+          desktopUpdateRef.current = null;
+          setDesktopUpdate(null);
+          setUpdateStatus("available");
+          setUpdateMessage(`PixelTasks ${release.version} is available.`);
+        } else {
+          setAvailableRelease(null);
+          desktopUpdateRef.current = null;
+          setDesktopUpdate(null);
+          setUpdateStatus("up-to-date");
+          setUpdateMessage("You have the latest stable version.");
+        }
+        return;
+      }
+
+      if (detectedPlatform === "windows" || detectedPlatform === "linux") {
+        const update = await checkDesktopUpdateInfo();
+        setLastCheckedAt(new Date().toISOString());
+        localStorage.setItem(LAST_UPDATE_CHECK_KEY, new Date().toISOString());
+        if (update) {
+          desktopUpdateRef.current = update;
+          setDesktopUpdate(update);
+          setAvailableRelease({
+            version: cleanVersion(update.version),
+            tagName: `v${cleanVersion(update.version)}`,
+            name: `PixelTasks ${cleanVersion(update.version)}`,
+            notes: update.body ?? "",
+            publishedAt: update.date ?? null,
+            htmlUrl: `https://github.com/Gorna3a/PixelTasks/releases/tag/v${cleanVersion(update.version)}`,
+            assetName: null,
+            assetUrl: null,
+            assetSize: null,
+          });
+          setUpdateStatus("available");
+          setUpdateMessage(`PixelTasks ${cleanVersion(update.version)} is available.`);
+        } else {
+          desktopUpdateRef.current = null;
+          setDesktopUpdate(null);
+          setAvailableRelease(null);
+          setUpdateStatus("up-to-date");
+          setUpdateMessage("You have the latest stable version.");
+        }
+        return;
+      }
+
+      setUpdateStatus("error");
+      setUpdateMessage(
+        detectedPlatform === "web"
+          ? "Updates can only be checked from an installed PixelTasks app."
+          : "Update checks are not available on this platform yet.",
+      );
+    } catch (error) {
+      setUpdateStatus("error");
+      setUpdateMessage(error instanceof Error ? error.message : String(error));
+    }
+  }
+
+  async function handleInstallUpdate() {
+    if (!availableRelease) return;
+    setUpdateMessage(null);
+    setProgress(null);
+
+    try {
+      if (platform === "android") {
+        if (!availableRelease.assetUrl) {
+          throw new Error("No Android APK asset was found for this release.");
+        }
+        setUpdateStatus("downloading");
+        const apkPath = await downloadAndroidApk(availableRelease, (p) => setProgress(p));
+        setUpdateStatus("installing");
+        setUpdateMessage(
+          "APK downloaded. Android will ask for install permission/confirmation. If install is blocked, allow PixelTasks to install unknown apps in system settings.",
+        );
+        await installAndroidApk(apkPath);
+        setUpdateStatus("installed");
+        setUpdateMessage("Installer launched. Confirm the Android installation prompt to finish updating.");
+        return;
+      }
+
+      if ((platform === "windows" || platform === "linux") && desktopUpdate) {
+        setUpdateStatus("downloading");
+        await downloadAndInstallDesktopUpdate(desktopUpdate, (p) => setProgress(p));
+        setUpdateStatus("installed");
+        setUpdateMessage("Update installed. Restarting PixelTasks...");
+        await relaunchApp();
+        return;
+      }
+
+      throw new Error("No update action is available for this platform.");
+    } catch (error) {
+      setUpdateStatus("error");
+      setUpdateMessage(error instanceof Error ? error.message : String(error));
+    }
+  }
+
+  const canCheck =
+    updateStatus !== "checking" && updateStatus !== "downloading" && updateStatus !== "installing";
+  const canInstall = updateStatus === "available" && !!availableRelease;
+
   return (
     <div>
       <PageHeader
         eyebrow="System // configuration"
         title="Settings"
-        description="Choose your phosphor theme and inspect the local persistence layer used by PixelTasks."
+        description="Choose your phosphor theme, inspect local storage, and check for PixelTasks updates."
         action={<Badge tone="accent">Local-only</Badge>}
       />
 
@@ -158,6 +366,105 @@ export function SettingsPage() {
         </Panel>
 
         <div className="space-y-4">
+          <Panel className="overflow-hidden">
+            <SectionHeading kicker="Software" title="Updates" action={<span className="pixel-status-led" aria-hidden="true" />} />
+            <div className="space-y-3 px-4 py-4">
+              <div className="flex items-start justify-between gap-3">
+                <div>
+                  <p className="font-display text-[9px] uppercase tracking-wider text-muted">Current version</p>
+                  <p className="mt-1 font-pixel text-[12px] uppercase tracking-[0.06em]">v{currentVersion}</p>
+                </div>
+                <Badge tone={updateStatus === "error" ? "orange" : updateStatus === "available" ? "accent" : "surface"}>
+                  {statusLabel(updateStatus, !!availableRelease)}
+                </Badge>
+              </div>
+
+              <p className="text-[10px] leading-relaxed text-muted">
+                Checks the latest stable GitHub release for PixelTasks. Android updates download the signed APK and open the system installer.
+              </p>
+
+              <div className="flex flex-wrap gap-2">
+                <Button variant="primary" onClick={() => void handleCheckForUpdates()} disabled={!canCheck}>
+                  <RefreshCw size={12} className={cn(updateStatus === "checking" && "animate-spin")} aria-hidden="true" />
+                  {updateStatus === "checking" ? "Checking..." : "Check for updates"}
+                </Button>
+                {canInstall ? (
+                  <Button variant="secondary" onClick={() => void handleInstallUpdate()}>
+                    <Download size={12} aria-hidden="true" />
+                    Update
+                  </Button>
+                ) : null}
+                {availableRelease?.htmlUrl ? (
+                  <Button variant="quiet" onClick={() => void openReleasePage(availableRelease.htmlUrl)}>
+                    Release page
+                  </Button>
+                ) : null}
+              </div>
+
+              {progress && (updateStatus === "downloading" || updateStatus === "installing" || updateStatus === "installed") ? (
+                <div className="border-[2px] border-line bg-surface-2 p-2">
+                  <div className="flex justify-between gap-3 font-display text-[8px] uppercase tracking-[0.08em] text-muted">
+                    <span>Download progress</span>
+                    <span>
+                      {formatBytes(progress.downloaded)}
+                      {progress.total > 0 ? ` / ${formatBytes(progress.total)}` : ""}
+                    </span>
+                  </div>
+                  <div className="mt-2 h-3 border-[2px] border-line bg-page p-[2px]">
+                    <div
+                      className="h-full bg-accent transition-[width] duration-150"
+                      style={{ width: `${progress.total > 0 ? Math.min(100, (progress.downloaded / progress.total) * 100) : 0}%` }}
+                    />
+                  </div>
+                </div>
+              ) : null}
+
+              {updateMessage ? (
+                <p className="border-[2px] border-line bg-surface-2 px-2 py-2 text-[10px] leading-relaxed text-muted">
+                  {updateMessage}
+                </p>
+              ) : null}
+
+              {availableRelease ? (
+                <div className="border-[2px] border-line bg-page p-3">
+                  <p className="font-display text-[9px] uppercase tracking-wider text-muted">New version</p>
+                  <p className="mt-1 font-pixel text-[11px] uppercase tracking-[0.05em]">v{availableRelease.version}</p>
+                  {availableRelease.assetName ? (
+                    <p className="mt-2 text-[10px] leading-relaxed text-muted">Asset: {availableRelease.assetName}</p>
+                  ) : null}
+                  {availableRelease.notes ? (
+                    <div className="mt-2 border-t-2 border-line/30 pt-2">
+                      <p className="font-display text-[8px] uppercase tracking-wider text-muted">Release notes</p>
+                      <pre className="mt-2 whitespace-pre-wrap font-mono text-[10px] leading-relaxed text-muted">
+                        {availableRelease.notes}
+                      </pre>
+                    </div>
+                  ) : (
+                    <p className="mt-2 text-[10px] leading-relaxed text-muted">No release notes provided.</p>
+                  )}
+                </div>
+              ) : null}
+
+              <dl className="border-t-[2px] border-line/30 pt-2 text-[10px]">
+                <div className="flex items-center justify-between gap-3 py-1">
+                  <dt className="font-display text-[8px] uppercase tracking-wider text-muted">Last checked</dt>
+                  <dd className="text-right text-muted">{formatDateTime(lastCheckedAt)}</dd>
+                </div>
+                <div className="flex items-center justify-between gap-3 py-1">
+                  <dt className="font-display text-[8px] uppercase tracking-wider text-muted">Platform</dt>
+                  <dd className="text-right uppercase text-muted">{platform}</dd>
+                </div>
+              </dl>
+
+              {platform === "android" ? (
+                <p className="text-[9px] leading-relaxed text-muted">
+                  Android note: the downloaded APK is signed for {getExpectedAndroidPackage()}. Android may ask you to allow
+                  installs from this app. Signature continuity is required (release cert SHA-256: {ANDROID_RELEASE_CERT_SHA256.slice(0, 16)}…).
+                </p>
+              ) : null}
+            </div>
+          </Panel>
+
           <Panel className="overflow-hidden">
             <SectionHeading
               kicker="Data layer"

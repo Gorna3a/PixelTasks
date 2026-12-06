@@ -8,12 +8,17 @@
     "build": "tsc --noEmit && vite build",
     "typecheck": "tsc --noEmit",
     "test": "node --experimental-strip-types --test src/services/dateUtils.test.ts src/services/taskService.test.ts src/services/calendarService.test.ts",
+    "version:check": "node scripts/check-version.mjs",
     "preview": "vite preview",
     "tauri": "tauri"
   },
   "dependencies": {
     "@tauri-apps/api": "^2",
+    "@tauri-apps/plugin-opener": "^2",
+    "@tauri-apps/plugin-process": "^2",
     "@tauri-apps/plugin-store": "^2.5.1",
+    "@tauri-apps/plugin-updater": "^2",
+    "@tauri-apps/plugin-upload": "^2",
     "lucide-react": "^1.88.0",
     "react": "^19.1.0",
     "react-dom": "^19.1.0"

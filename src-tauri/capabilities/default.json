@@ -3,5 +3,11 @@
   "identifier": "default",
   "description": "Default capability for the PixelTasks application window",
   "windows": ["main"],
-  "permissions": ["core:default", "store:default"]
+  "permissions": [
+    "core:default",
+    "store:default",
+    "opener:default",
+    "upload:default",
+    "process:default"
+  ]
 }

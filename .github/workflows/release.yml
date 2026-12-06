@@ -1,0 +1,331 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  APP_NAME: PixelTasks
+  ANDROID_BUILD_DIR: src-tauri/gen/android
+
+jobs:
+  validate:
+    name: Validate version/tag
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Validate tag matches app version
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          TAG="${GITHUB_REF_NAME}"
+          VERSION="${TAG#v}"
+          PKG_VERSION=$(node -p "require('./package.json').version")
+          TAURI_VERSION=$(node -p "require('./src-tauri/tauri.conf.json').version")
+          CARGO_VERSION=$(node -p "require('fs').readFileSync('./src-tauri/Cargo.toml','utf8').match(/^version\s*=\s*\"([^\"]+)\"/m)[1]")
+          ANDROID_NAME=$(node -p "require('fs').readFileSync('./src-tauri/gen/android/app/tauri.properties','utf8').match(/^tauri\\.android\\.versionName=(.*)$/m)[1].trim()")
+          ANDROID_CODE=$(node -p "require('fs').readFileSync('./src-tauri/gen/android/app/tauri.properties','utf8').match(/^tauri\\.android\\.versionCode=(.*)$/m)[1].trim()")
+          echo "Tag version: $VERSION"
+          echo "package.json: $PKG_VERSION"
+          echo "tauri.conf.json: $TAURI_VERSION"
+          echo "Cargo.toml: $CARGO_VERSION"
+          echo "tauri.properties versionName: $ANDROID_NAME"
+          echo "tauri.properties versionCode: $ANDROID_CODE"
+
+          test "$PKG_VERSION" = "$VERSION"
+          test "$TAURI_VERSION" = "$VERSION"
+          test "$CARGO_VERSION" = "$VERSION"
+          test "$ANDROID_NAME" = "$VERSION"
+
+          if ! [[ "$ANDROID_CODE" =~ ^[0-9]+$ ]]; then echo "Android versionCode must be a positive integer"; exit 1; fi
+          if [ "$ANDROID_CODE" -lt 1 ]; then echo "Android versionCode must be >= 1"; exit 1; fi
+          if [ "$ANDROID_CODE" -le 1000 ] && [ "$VERSION" != "0.1.0" ]; then echo "Android versionCode must be greater than baseline 1000 for new releases"; exit 1; fi
+
+          # Enforce versionCode > previous published Android release versionCode (when a previous release exists).
+          PREV_RELEASE_JSON=$(curl -fsSL -H "Authorization: Bearer ${GH_TOKEN}" -H "Accept: application/vnd.github+json" "https://api.github.com/repos/${GITHUB_REPOSITORY}/releases/latest" || true)
+          PREV_TAG=$(printf '%s' "$PREV_RELEASE_JSON" | node -e "const fs=require('fs'); const d=JSON.parse(fs.readFileSync(0,'utf8')||'{}'); process.stdout.write(d.tag_name||'')" || true)
+          echo "Previous published release tag: ${PREV_TAG:-none}"
+          if [ -n "${PREV_TAG:-}" ] && [ "$PREV_TAG" != "$TAG" ]; then
+            PREV_APK_NAME=$(printf '%s' "$PREV_RELEASE_JSON" | node -e "const fs=require('fs'); const d=JSON.parse(fs.readFileSync(0,'utf8')||'{}'); const assets=Array.isArray(d.assets)?d.assets:[]; const apk=assets.find(a=>/android/i.test(String(a.name||''))&&/arm64|aarch64/i.test(String(a.name||''))&&/\\.apk$/i.test(String(a.name||'')))||assets.find(a=>/\\.apk$/i.test(String(a.name||''))); process.stdout.write(apk?String(apk.name):'')")
+            echo "Previous published Android APK asset: ${PREV_APK_NAME:-none}"
+            if [ -z "${PREV_APK_NAME:-}" ]; then
+              echo "Previous published release exists but no Android APK asset was found; cannot validate versionCode continuity safely."
+              exit 1
+            fi
+
+            PREV_PROPS=$(curl -fsSL "https://raw.githubusercontent.com/${GITHUB_REPOSITORY}/${PREV_TAG}/src-tauri/gen/android/app/tauri.properties" || true)
+            PREV_CODE=$(printf '%s\n' "$PREV_PROPS" | node -e "const fs=require('fs'); const s=fs.readFileSync(0,'utf8'); const m=s.match(/^tauri\\.android\\.versionCode=(.*)$/m); process.stdout.write(m?m[1].trim():'')")
+            echo "Previous published Android versionCode (from tagged release source): ${PREV_CODE:-unknown}"
+            if [[ "$PREV_CODE" =~ ^[0-9]+$ ]]; then
+              if [ "$ANDROID_CODE" -le "$PREV_CODE" ]; then
+                echo "Android versionCode must be greater than previous published release versionCode ($PREV_CODE)."
+                exit 1
+              fi
+            else
+              echo "Could not determine previous published Android versionCode; refusing to continue."
+              exit 1
+            fi
+          fi
+
+  create-release:
+    name: Create draft release
+    needs: validate
+    runs-on: ubuntu-latest
+    outputs:
+      release_id: ${{ steps.create.outputs.id }}
+      upload_url: ${{ steps.create.outputs.upload_url }}
+      tag_name: ${{ github.ref_name }}
+    steps:
+      - name: Create draft release
+        id: create
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const tag = process.env.GITHUB_REF_NAME;
+            const { owner, repo } = context.repo;
+            try {
+              const existing = await github.rest.repos.getReleaseByTag({ owner, repo, tag });
+              core.setOutput('id', String(existing.data.id));
+              core.setOutput('upload_url', existing.data.upload_url);
+              return;
+            } catch (e) {
+              if (e.status !== 404) throw e;
+            }
+            const release = await github.rest.repos.createRelease({
+              owner,
+              repo,
+              tag_name: tag,
+              name: `PixelTasks ${tag}`,
+              draft: true,
+              prerelease: false,
+              generate_release_notes: true
+            });
+            core.setOutput('id', String(release.data.id));
+            core.setOutput('upload_url', release.data.upload_url);
+
+  build-android:
+    name: Build Android APK (ARM64)
+    needs: [validate, create-release]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+
+      - name: Setup Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install Android SDK packages
+        shell: bash
+        run: |
+          sdkmanager "platform-tools" "platforms;android-36" "build-tools;36.0.0" "ndk;27.2.12479018"
+
+      - name: Setup Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android
+
+      - name: Rust cache
+        uses: swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri -> target
+
+      - name: Install frontend dependencies
+        run: npm ci
+
+      - name: Install Tauri CLI
+        run: npm install --no-save @tauri-apps/cli@2
+
+      - name: Decode Android keystore and create local signing config
+        shell: bash
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          if [ -z "${ANDROID_KEYSTORE_BASE64:-}" ] || [ -z "${ANDROID_KEYSTORE_PASSWORD:-}" ] || [ -z "${ANDROID_KEY_ALIAS:-}" ] || [ -z "${ANDROID_KEY_PASSWORD:-}" ]; then
+            echo "Missing Android signing secrets. Configure ANDROID_KEYSTORE_BASE64, ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS, ANDROID_KEY_PASSWORD."
+            exit 1
+          fi
+          KEYSTORE_PATH="${RUNNER_TEMP}/pixeltasks-release.jks"
+          printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$KEYSTORE_PATH"
+          cat > src-tauri/gen/android/keystore.properties <<EOF
+          storeFile=$KEYSTORE_PATH
+          storePassword=$ANDROID_KEYSTORE_PASSWORD
+          keyAlias=$ANDROID_KEY_ALIAS
+          keyPassword=$ANDROID_KEY_PASSWORD
+          EOF
+
+      - name: Build Android ARM64 release APK
+        shell: bash
+        run: |
+          export NDK_HOME="${ANDROID_HOME}/ndk/27.2.12479018"
+          export ANDROID_NDK_HOME="$NDK_HOME"
+          npm run tauri android build -- --apk --target aarch64
+
+      - name: Verify APK signature
+        shell: bash
+        run: |
+          set -euo pipefail
+          APK="src-tauri/gen/android/app/build/outputs/apk/universal/release/app-universal-release.apk"
+          test -f "$APK"
+          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose --print-certs "$APK"
+
+      - name: Rename APK asset
+        shell: bash
+        run: |
+          set -euo pipefail
+          TAG="${GITHUB_REF_NAME}"
+          VERSION="${TAG#v}"
+          SRC="src-tauri/gen/android/app/build/outputs/apk/universal/release/app-universal-release.apk"
+          OUT="PixelTasks-Android-arm64-v${VERSION}.apk"
+          cp "$SRC" "$OUT"
+          echo "APK_ASSET=$OUT" >> "$GITHUB_ENV"
+
+      - name: Upload Android APK to release
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const fs = require('fs');
+            const path = require('path');
+            const { owner, repo } = context.repo;
+            const release_id = Number('${{ needs.create-release.outputs.release_id }}');
+            const assetPath = process.env.APK_ASSET;
+            const name = path.basename(assetPath);
+            const data = fs.readFileSync(assetPath);
+            // remove existing asset with same name if rerunning
+            const assets = await github.rest.repos.listReleaseAssets({ owner, repo, release_id, per_page: 100 });
+            for (const asset of assets.data) {
+              if (asset.name === name) {
+                await github.rest.repos.deleteReleaseAsset({ owner, repo, asset_id: asset.id });
+              }
+            }
+            await github.rest.repos.uploadReleaseAsset({
+              owner,
+              repo,
+              release_id,
+              name,
+              data,
+              headers: { 'content-type': 'application/vnd.android.package-archive', 'content-length': data.length }
+            });
+
+      - name: Cleanup signing files
+        if: always()
+        shell: bash
+        run: |
+          rm -f "${RUNNER_TEMP}/pixeltasks-release.jks" || true
+          rm -f src-tauri/gen/android/keystore.properties || true
+
+  build-desktop:
+    name: Build desktop (${{ matrix.label }})
+    needs: [validate, create-release]
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: ubuntu-22.04
+            label: linux
+            rust_targets: ""
+          - platform: windows-latest
+            label: windows
+            rust_targets: ""
+    runs-on: ${{ matrix.platform }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+
+      - name: Setup Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Rust cache
+        uses: swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri -> target
+
+      - name: Install Linux dependencies
+        if: matrix.platform == 'ubuntu-22.04'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf libssl-dev libxdo-dev xdg-utils
+
+      - name: Install frontend dependencies
+        run: npm ci
+
+      - name: Build and upload Tauri desktop updater artifacts
+        uses: tauri-apps/tauri-action@v0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        with:
+          releaseId: ${{ needs.create-release.outputs.release_id }}
+          tagName: ${{ github.ref_name }}
+          releaseName: "PixelTasks ${{ github.ref_name }}"
+          releaseDraft: true
+          prerelease: false
+          includeUpdaterJson: true
+          args: --config src-tauri/tauri.conf.json
+
+  publish-release:
+    name: Publish release (all platforms succeeded)
+    needs: [create-release, build-android, build-desktop]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Publish draft release
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const { owner, repo } = context.repo;
+            const release_id = Number('${{ needs.create-release.outputs.release_id }}');
+            const release = await github.rest.repos.getRelease({ owner, repo, release_id });
+            const names = (release.data.assets || []).map(a => a.name);
+            const tag = process.env.GITHUB_REF_NAME;
+            const version = tag.replace(/^v/, '');
+            const required = [`PixelTasks-Android-arm64-v${version}.apk`];
+            const missing = required.filter(r => !names.some(n => n === r));
+            if (missing.length) {
+              core.setFailed(`Missing required release assets: ${missing.join(', ')}`);
+              return;
+            }
+            const hasUpdater = names.some(n => n === 'latest.json') || names.some(n => n.endsWith('.sig'));
+            if (!hasUpdater) {
+              core.setFailed('Missing desktop updater artifacts/latest.json. Not publishing incomplete release.');
+              return;
+            }
+            await github.rest.repos.updateRelease({ owner, repo, release_id, draft: false, prerelease: false });

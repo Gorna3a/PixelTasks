@@ -1,4 +1,4 @@
-﻿# PixelTasks
+# PixelTasks
 
 PixelTasks is a local-first personal productivity workspace designed to help people organize tasks, projects, schedules, and their everyday lives.
 
