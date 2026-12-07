@@ -271,15 +271,14 @@ jobs:
           find src-tauri/target/release/bundle -type f | sort || true
           echo "== End inventory =="
 
-          # Collect standard Linux bundles and Tauri updater artifacts (v1Compatible AppImage updater).
+          # Collect standard Linux bundles and Tauri v2 updater artifacts.
+          # Standard updater mode (createUpdaterArtifacts=true): signed installer artifacts (AppImage + .sig).
           # Do NOT collect broad *.tar.gz (can capture deb internals like control.tar.gz/data.tar.gz).
           shopt -s nullglob
           copied=0
           for f in \
             src-tauri/target/release/bundle/appimage/*.AppImage \
             src-tauri/target/release/bundle/appimage/*.AppImage.sig \
-            src-tauri/target/release/bundle/appimage/*.AppImage.tar.gz \
-            src-tauri/target/release/bundle/appimage/*.AppImage.tar.gz.sig \
             src-tauri/target/release/bundle/deb/*.deb \
             src-tauri/target/release/bundle/deb/*.deb.sig \
             src-tauri/target/release/bundle/rpm/*.rpm \
@@ -297,30 +296,25 @@ jobs:
           ls -lh dist-desktop
 
           appimages=(dist-desktop/*.AppImage)
-          appimage_updater=(dist-desktop/*.AppImage.tar.gz)
-          appimage_updater_sig=(dist-desktop/*.AppImage.tar.gz.sig)
+          appimage_sigs=(dist-desktop/*.AppImage.sig)
           debs=(dist-desktop/*.deb)
           rpms=(dist-desktop/*.rpm)
 
-          # Required for updater: AppImage updater archive + its signature.
+          # Required for updater: AppImage + its signature (Tauri v2 standard updater mode).
           if [ ${#appimages[@]} -eq 0 ]; then echo "Missing Linux AppImage bundle (*.AppImage)"; exit 1; fi
-          if [ ${#appimage_updater[@]} -eq 0 ]; then echo "Missing Linux AppImage updater archive (*.AppImage.tar.gz)"; exit 1; fi
-          if [ ${#appimage_updater_sig[@]} -eq 0 ]; then echo "Missing Linux AppImage updater signature (*.AppImage.tar.gz.sig)"; exit 1; fi
+          if [ ${#appimage_sigs[@]} -eq 0 ]; then echo "Missing Linux AppImage updater signature (*.AppImage.sig)"; exit 1; fi
 
-          # Ensure each updater archive has a matching signature.
-          for a in "${appimage_updater[@]}"; do
+          # Ensure each updater AppImage has a matching signature.
+          for a in "${appimages[@]}"; do
             base="$(basename "$a")"
-            if [ ! -f "dist-desktop/${base}.sig" ]; then echo "Missing signature for updater archive: ${base}"; exit 1; fi
+            if [ ! -f "dist-desktop/${base}.sig" ]; then echo "Missing signature for AppImage updater artifact: ${base}"; exit 1; fi
           done
 
           # Sanity: no deb-internal tarballs / unexpected tar.gz files.
           bad_tars=()
           for f in dist-desktop/*.tar.gz; do
             [ -e "$f" ] || continue
-            case "$(basename "$f")" in
-              *.AppImage.tar.gz) ;;
-              *) bad_tars+=("$f") ;;
-            esac
+            bad_tars+=("$f")
           done
           if [ ${#bad_tars[@]} -gt 0 ]; then echo "Unexpected tar.gz artifacts (possible package internals): ${bad_tars[*]}"; exit 1; fi
 
@@ -337,8 +331,9 @@ jobs:
           Get-ChildItem -Path src-tauri/target/release/bundle -Recurse -File | Sort-Object FullName | ForEach-Object { $_.FullName }
           Write-Host '== End inventory =='
 
-          # Collect standard installers and Tauri updater artifacts (v1Compatible: .nsis.zip/.msi.zip + .sig).
-          $patterns = @('*.msi','*.msi.sig','*.msi.zip','*.msi.zip.sig','*-setup.exe','*-setup.exe.sig','*.nsis.zip','*.nsis.zip.sig','latest.json')
+          # Collect standard installers and Tauri v2 updater artifacts.
+          # Standard updater mode (createUpdaterArtifacts=true): signed installer artifacts (NSIS .exe + .sig).
+          $patterns = @('*.msi','*.msi.sig','*-setup.exe','*-setup.exe.sig','latest.json')
           $files = @()
           foreach ($pattern in $patterns) {
             $files += Get-ChildItem -Path src-tauri/target/release/bundle -Recurse -File -Filter $pattern -ErrorAction SilentlyContinue
@@ -355,27 +350,21 @@ jobs:
           Get-ChildItem dist-desktop | Sort-Object Name | Format-Table Name,Length
 
           $msi = @(Get-ChildItem dist-desktop -File | Where-Object { $_.Name -like '*.msi' })
+          $msiSig = @(Get-ChildItem dist-desktop -File | Where-Object { $_.Name -like '*.msi.sig' })
           $nsisExe = @(Get-ChildItem dist-desktop -File | Where-Object { $_.Name -like '*-setup.exe' })
-          $nsisZip = @(Get-ChildItem dist-desktop -File | Where-Object { $_.Name -like '*.nsis.zip' })
-          $nsisZipSig = @(Get-ChildItem dist-desktop -File | Where-Object { $_.Name -like '*.nsis.zip.sig' })
-          $msiZip = @(Get-ChildItem dist-desktop -File | Where-Object { $_.Name -like '*.msi.zip' })
-          $msiZipSig = @(Get-ChildItem dist-desktop -File | Where-Object { $_.Name -like '*.msi.zip.sig' })
+          $nsisExeSig = @(Get-ChildItem dist-desktop -File | Where-Object { $_.Name -like '*-setup.exe.sig' })
 
           if (-not $msi) { throw 'Missing Windows MSI installer (*.msi)' }
           if (-not $nsisExe) { throw 'Missing Windows NSIS installer (*-setup.exe)' }
-          if (-not $nsisZip) { throw 'Missing Windows NSIS updater archive (*.nsis.zip)' }
-          if (-not $nsisZipSig) { throw 'Missing Windows NSIS updater signature (*.nsis.zip.sig)' }
-          if (-not $msiZip) { throw 'Missing Windows MSI updater archive (*.msi.zip)' }
-          if (-not $msiZipSig) { throw 'Missing Windows MSI updater signature (*.msi.zip.sig)' }
+          # Updater artifact required (Tauri v2 standard mode): NSIS installer + signature.
+          if (-not $nsisExeSig) { throw 'Missing Windows NSIS updater signature (*-setup.exe.sig)' }
 
-          foreach ($pair in @(
-            @{ asset = $nsisZip[0].Name; sig = $nsisZipSig[0].Name; expectedSig = $nsisZip[0].Name + '.sig' },
-            @{ asset = $msiZip[0].Name; sig = $msiZipSig[0].Name; expectedSig = $msiZip[0].Name + '.sig' }
-          )) {
-            if (-not (Test-Path (Join-Path dist-desktop $pair.expectedSig))) { throw "Missing signature for updater archive: $($pair.asset)" }
+          foreach ($exe in $nsisExe) {
+            $expectedSig = $exe.Name + '.sig'
+            if (-not (Test-Path (Join-Path dist-desktop $expectedSig))) { throw "Missing signature for NSIS updater artifact: $($exe.Name)" }
           }
 
-          Write-Host 'Windows artifact validation OK'
+          Write-Host "Windows artifact validation OK (NSIS updater: $($nsisExe[0].Name) + sig; MSI present: $($msi.Count); MSI sig present: $($msiSig.Count))"
 
       - name: Upload desktop workflow artifacts
         uses: actions/upload-artifact@v4
@@ -466,19 +455,19 @@ jobs:
           VERSION="${TAG_NAME#v}"
           PUB_DATE=$(date -u +%Y-%m-%dT%H:%M:%SZ)
 
-          # v1Compatible updater assets:
-          # - Linux AppImage updater: *.AppImage.tar.gz + *.AppImage.tar.gz.sig
-          # - Windows updater: NSIS (*.nsis.zip + *.nsis.zip.sig) chosen deliberately (matches passive install mode).
-          LINUX_ASSET=$(basename "$(ls release-assets/linux/*.AppImage.tar.gz 2>/dev/null | head -n1 || true)" 2>/dev/null || true)
-          LINUX_SIG_FILE=$(ls release-assets/linux/*.AppImage.tar.gz.sig 2>/dev/null | head -n1 || true)
-          WIN_ASSET=$(basename "$(ls release-assets/windows/*.nsis.zip 2>/dev/null | head -n1 || true)" 2>/dev/null || true)
-          WIN_SIG_FILE=$(ls release-assets/windows/*.nsis.zip.sig 2>/dev/null | head -n1 || true)
+          # Tauri v2 standard updater assets (createUpdaterArtifacts=true):
+          # - Linux updater: *.AppImage + *.AppImage.sig
+          # - Windows updater: NSIS *-setup.exe + *-setup.exe.sig (chosen deliberately; matches passive install mode).
+          LINUX_ASSET=$(basename "$(ls release-assets/linux/*.AppImage 2>/dev/null | head -n1 || true)" 2>/dev/null || true)
+          LINUX_SIG_FILE=$(ls release-assets/linux/*.AppImage.sig 2>/dev/null | head -n1 || true)
+          WIN_ASSET=$(basename "$(ls release-assets/windows/*-setup.exe 2>/dev/null | head -n1 || true)" 2>/dev/null || true)
+          WIN_SIG_FILE=$(ls release-assets/windows/*-setup.exe.sig 2>/dev/null | head -n1 || true)
 
           if [ -z "$LINUX_ASSET" ] || [ -z "$LINUX_SIG_FILE" ]; then
-            echo "Missing Linux updater asset/signature (*.AppImage.tar.gz / *.AppImage.tar.gz.sig)"; exit 1
+            echo "Missing Linux updater asset/signature (*.AppImage / *.AppImage.sig)"; exit 1
           fi
           if [ -z "$WIN_ASSET" ] || [ -z "$WIN_SIG_FILE" ]; then
-            echo "Missing Windows NSIS updater asset/signature (*.nsis.zip / *.nsis.zip.sig)"; exit 1
+            echo "Missing Windows NSIS updater asset/signature (*-setup.exe / *-setup.exe.sig)"; exit 1
           fi
 
           export VERSION PUB_DATE LINUX_ASSET WIN_ASSET LINUX_SIG_FILE WIN_SIG_FILE
@@ -521,11 +510,18 @@ jobs:
           if (![...names].some(n => n.endsWith('-setup.exe'))) throw new Error('Missing Windows NSIS installer');
           if (![...names].some(n => n.endsWith('.AppImage') && !n.endsWith('.AppImage.tar.gz'))) throw new Error('Missing Linux AppImage');
 
-          // Updater archives + signatures
-          mustExist([...names].find(n => n.endsWith('.AppImage.tar.gz')) || 'MISSING_APPIMAGE_TAR_GZ', 'Linux AppImage updater archive');
-          mustExist([...names].find(n => n.endsWith('.AppImage.tar.gz.sig')) || 'MISSING_APPIMAGE_TAR_GZ_SIG', 'Linux AppImage updater signature');
-          mustExist([...names].find(n => n.endsWith('.nsis.zip')) || 'MISSING_NSIS_ZIP', 'Windows NSIS updater archive');
-          mustExist([...names].find(n => n.endsWith('.nsis.zip.sig')) || 'MISSING_NSIS_ZIP_SIG', 'Windows NSIS updater signature');
+          // Updater artifacts + signatures (Tauri v2 standard mode, createUpdaterArtifacts=true)
+          // Linux: AppImage + .AppImage.sig ; Windows: NSIS *-setup.exe + *-setup.exe.sig
+          const appImage = [...names].find(n => n.endsWith('.AppImage') && !n.endsWith('.AppImage.sig') && !n.endsWith('.AppImage.tar.gz'));
+          const appImageSig = [...names].find(n => n.endsWith('.AppImage.sig') && !n.endsWith('.AppImage.tar.gz.sig'));
+          const nsisExe = [...names].find(n => n.endsWith('-setup.exe'));
+          const nsisSig = [...names].find(n => n.endsWith('-setup.exe.sig'));
+          mustExist(appImage || 'MISSING_APPIMAGE', 'Linux AppImage updater artifact');
+          mustExist(appImageSig || 'MISSING_APPIMAGE_SIG', 'Linux AppImage updater signature');
+          mustExist(nsisExe || 'MISSING_NSIS_EXE', 'Windows NSIS updater artifact');
+          mustExist(nsisSig || 'MISSING_NSIS_EXE_SIG', 'Windows NSIS updater signature');
+          if (appImageSig !== `${appImage}.sig`) throw new Error(`Linux AppImage signature name mismatch: ${appImageSig} != ${appImage}.sig`);
+          if (nsisSig !== `${nsisExe}.sig`) throw new Error(`Windows NSIS signature name mismatch: ${nsisSig} != ${nsisExe}.sig`);
 
           // latest.json validation
           const latestPath = mustExist('latest.json');
@@ -533,13 +529,13 @@ jobs:
           if (latest.version !== version) throw new Error(`latest.json version mismatch: ${latest.version} != ${version}`);
           if (!latest.platforms || typeof latest.platforms !== 'object') throw new Error('latest.json missing platforms');
 
-          for (const [key, expectedPrefix] of [['linux-x86_64', '.AppImage.tar.gz'], ['windows-x86_64', '.nsis.zip']]) {
+          for (const [key, expectedSuffix] of [['linux-x86_64', '.AppImage'], ['windows-x86_64', '-setup.exe']]) {
             const p = latest.platforms[key];
             if (!p) throw new Error(`latest.json missing platform ${key}`);
             if (typeof p.url !== 'string' || !p.url.includes(`/releases/download/${tag}/`)) throw new Error(`Invalid URL for ${key}`);
             if (typeof p.signature !== 'string' || !p.signature.trim()) throw new Error(`Missing signature for ${key}`);
             const assetName = p.url.split('/').pop();
-            if (!assetName.endsWith(expectedPrefix)) throw new Error(`Unexpected updater asset for ${key}: ${assetName}`);
+            if (!assetName.endsWith(expectedSuffix)) throw new Error(`Unexpected updater asset for ${key}: ${assetName}`);
             const assetPath = mustExist(assetName, `updater asset referenced by ${key}`);
             const sigName = assetName + '.sig';
             const sigPath = mustExist(sigName, `signature file for ${key}`);
@@ -619,14 +615,12 @@ jobs:
 
             const hasMsi = names.some(n => n.endsWith('.msi') && !n.endsWith('.msi.zip'));
             const hasNsisExe = names.some(n => n.endsWith('-setup.exe'));
-            const hasNsisZip = names.some(n => n.endsWith('.nsis.zip'));
-            const hasNsisZipSig = names.some(n => n.endsWith('.nsis.zip.sig'));
-            const hasAppImage = names.some(n => n.endsWith('.AppImage') && !n.endsWith('.AppImage.tar.gz'));
-            const hasAppImageUpdater = names.some(n => n.endsWith('.AppImage.tar.gz'));
-            const hasAppImageUpdaterSig = names.some(n => n.endsWith('.AppImage.tar.gz.sig'));
+            const hasNsisSig = names.some(n => n.endsWith('-setup.exe.sig'));
+            const hasAppImage = names.some(n => n.endsWith('.AppImage') && !n.endsWith('.AppImage.tar.gz') && !n.endsWith('.AppImage.sig'));
+            const hasAppImageSig = names.some(n => n.endsWith('.AppImage.sig') && !n.endsWith('.AppImage.tar.gz.sig'));
             const hasLatestJson = names.includes('latest.json');
-            if (!hasMsi || !hasNsisExe || !hasNsisZip || !hasNsisZipSig || !hasAppImage || !hasAppImageUpdater || !hasAppImageUpdaterSig || !hasLatestJson) {
-              core.setFailed(`Missing required artifacts: msi=${hasMsi} nsisExe=${hasNsisExe} nsisZip=${hasNsisZip} nsisZipSig=${hasNsisZipSig} appImage=${hasAppImage} appImageUpdater=${hasAppImageUpdater} appImageUpdaterSig=${hasAppImageUpdaterSig} latestJson=${hasLatestJson}`);
+            if (!hasMsi || !hasNsisExe || !hasNsisSig || !hasAppImage || !hasAppImageSig || !hasLatestJson) {
+              core.setFailed(`Missing required artifacts: msi=${hasMsi} nsisExe=${hasNsisExe} nsisSig=${hasNsisSig} appImage=${hasAppImage} appImageSig=${hasAppImageSig} latestJson=${hasLatestJson}`);
               return;
             }
 

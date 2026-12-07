@@ -113,7 +113,7 @@ What it does:
 - Builds Android ARM64 release APK using the configured signing secrets.
 - Verifies APK signature with `apksigner`.
 - Builds Windows and Linux desktop bundles with Tauri signing.
-- Collects desktop bundles and updater `.sig` artifacts.
+- Collects desktop bundles and updater `.sig` artifacts (Tauri v2 standard updater mode: signed installer artifacts).
 - Uploads downloadable workflow artifacts (no GitHub Release).
 
 What it does **not** do:
@@ -124,8 +124,8 @@ What it does **not** do:
 
 Download artifacts from the workflow run page:
 - `android-apk` (signed APK)
-- `desktop-windows` (MSI + NSIS installers and updater zips/signatures: `.msi`, `.exe`, `.nsis.zip`, `.msi.zip` + `.sig` files)
-- `desktop-linux` (AppImage/deb/rpm + AppImage updater archive: `.AppImage`, `.AppImage.tar.gz`, `.sig` files)
+- `desktop-windows` (MSI + NSIS installers and updater signatures: `.msi`, `.msi.sig`, `*-setup.exe`, `*-setup.exe.sig`)
+- `desktop-linux` (AppImage/deb/rpm + AppImage updater signature: `.AppImage`, `.AppImage.sig`, `.deb`, `.rpm`, and their `.sig` files)
 
 ### Production release run (tag `v*`)
 
@@ -182,10 +182,10 @@ Paste the clipboard value into the `ANDROID_KEYSTORE_BASE64` GitHub secret, then
 ## Release asset naming (expected)
 
 - Android: `PixelTasks-Android-arm64-vX.Y.Z.apk`
-- Windows installers: `PixelTasks_X.Y.Z_x64_en-US.msi`, `PixelTasks_X.Y.Z_x64-setup.exe`
-- Windows updater (v1Compatible): `PixelTasks_X.Y.Z_x64-setup.nsis.zip` + `.sig` (selected as automatic-update target; NSIS matches passive install mode), `PixelTasks_X.Y.Z_x64_en-US.msi.zip` + `.sig` (also collected)
-- Linux: `PixelTasks_X.Y.Z_amd64.AppImage`, `PixelTasks_X.Y.Z_amd64.deb`, `PixelTasks-X.Y.Z-1.x86_64.rpm`
-- Linux updater (v1Compatible): `PixelTasks_X.Y.Z_amd64.AppImage.tar.gz` + `.sig`
+- Windows installers (distribution assets): `PixelTasks_X.Y.Z_x64_en-US.msi`, `PixelTasks_X.Y.Z_x64-setup.exe`
+- Windows updater (Tauri v2 standard mode, `createUpdaterArtifacts: true`): `PixelTasks_X.Y.Z_x64-setup.exe` + `PixelTasks_X.Y.Z_x64-setup.exe.sig` (NSIS is the automatic-update target; matches passive install mode). MSI remains a normal installer asset.
+- Linux distribution assets: `PixelTasks_X.Y.Z_amd64.AppImage`, `PixelTasks_X.Y.Z_amd64.deb`, `PixelTasks-X.Y.Z-1.x86_64.rpm`
+- Linux updater (Tauri v2 standard mode, `createUpdaterArtifacts: true`): `PixelTasks_X.Y.Z_amd64.AppImage` + `PixelTasks_X.Y.Z_amd64.AppImage.sig`
 - Updater metadata: `latest.json` (generated/validated during tag release flow if missing; manual validation may not include `latest.json`)
 
 ## Update system behavior
@@ -201,13 +201,13 @@ Paste the clipboard value into the `ANDROID_KEYSTORE_BASE64` GitHub secret, then
 ### Desktop (Tauri updater plugin)
 - Uses Tauri updater with GitHub `latest.json` endpoint.
 - Verifies signatures using configured public key.
-- Downloads/installs supported update artifacts and relaunches.
+- Downloads/installs supported update artifacts and relaunches. `latest.json` must point to real signed updater artifacts (`windows-x86_64` NSIS `.exe` + `.sig`, `linux-x86_64` AppImage + `.sig`).
 
 ## Troubleshooting
 
 - **Version mismatch in CI:** run `npm run version:check` and align all version files + tag.
 - **Android signing failure:** verify GitHub secrets names/values and that base64 is the full keystore.
-- **Updater says no update:** ensure release is published (not draft), tag is `vX.Y.Z`, and `latest.json` exists.
+- **Updater says no update:** ensure release is published (not draft), tag is `vX.Y.Z`, and `latest.json` exists and points to the correct updater assets.
 - **Updater signature error:** desktop artifacts must be signed with the matching private key for the configured public key.
 - **Android install blocked:** enable "Install unknown apps" for PixelTasks in Android settings.
 - **Different signing cert (Android):** updates will fail to install over an app signed with a different key. Keep the same release keystore.
