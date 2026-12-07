@@ -57,6 +57,32 @@ PixelTasks aims to be a calm, personal workspace for daily life planning �?" n
 - **Android** (Tauri mobile target; Android SDK/NDK/JDK required)
 - **Browser/dev mode** (frontend only; uses WebView/localStorage fallback behavior)
 
+## Download PixelTasks
+
+Get the latest PixelTasks builds from the official GitHub Releases page:
+
+**[Download latest release](https://github.com/Gorna3a/PixelTasks/releases/latest)**
+
+| Platform | Package | Notes |
+| --- | --- | --- |
+| **Windows** | `.exe` (NSIS installer) | Recommended for most Windows users. |
+| **Android** | `.apk` (ARM64) | Install on supported Android devices (you may need to allow installs from your browser/file manager). |
+| **Linux** | `.AppImage` | Portable app image (make executable, then run). |
+| **Linux** | `.deb` | Debian/Ubuntu package. |
+| **Linux** | `.rpm` | RPM-based distro package. |
+
+> **Note:** Public downloads will appear after the first official GitHub Release is published. Until then, the Releases page may be empty.
+
+### Development builds (GitHub Actions)
+
+If you want to test in-progress builds before a public release, you can download workflow artifacts from GitHub Actions:
+
+**[Release workflow runs (development artifacts)](https://github.com/Gorna3a/PixelTasks/actions/workflows/release.yml)**
+
+- Open a successful run and download the `android-apk`, `desktop-windows`, or `desktop-linux` artifact.
+- Development artifacts are for testing only and **may expire** after the retention period.
+- This repository does **not** store release binaries in Git.
+
 ## Project structure
 
 ```text
