@@ -59,27 +59,36 @@ PixelTasks aims to be a calm, personal workspace for daily life planning �?" n
 
 ## Download PixelTasks
 
-Get the latest PixelTasks builds from the official GitHub Releases page:
+> **First release coming soon.** PixelTasks has not published a public GitHub Release yet, so the direct download links below will become active after the first official release is published.
 
-**[Download latest release](https://github.com/Gorna3a/PixelTasks/releases/latest)**
+Get the latest stable build from the Releases page (when available): **[Latest release](https://github.com/Gorna3a/PixelTasks/releases/latest)**
 
-| Platform | Package | Notes |
-| --- | --- | --- |
-| **Windows** | `.exe` (NSIS installer) | Recommended for most Windows users. |
-| **Android** | `.apk` (ARM64) | Install on supported Android devices (you may need to allow installs from your browser/file manager). |
-| **Linux** | `.AppImage` | Portable app image (make executable, then run). |
-| **Linux** | `.deb` | Debian/Ubuntu package. |
-| **Linux** | `.rpm` | RPM-based distro package. |
+### Direct downloads (latest stable release)
 
-> **Note:** Public downloads will appear after the first official GitHub Release is published. Until then, the Releases page may be empty.
+These links use GitHub's permanent latest-release URL format (`/releases/latest/download/<asset-name>`). After the first public release, they will automatically serve the latest stable version (no README update needed).
+
+| Platform | Package | Download | Notes |
+| --- | --- | --- | --- |
+| **Windows** | EXE installer (NSIS, x64) | [Download EXE](https://github.com/Gorna3a/PixelTasks/releases/latest/download/PixelTasks-Windows-x64-setup.exe) | Recommended for most Windows users. |
+| **Windows** | MSI installer (x64) | [Download MSI](https://github.com/Gorna3a/PixelTasks/releases/latest/download/PixelTasks-Windows-x64.msi) | Alternative Windows installer. |
+| **Linux** | AppImage (amd64) | [Download AppImage](https://github.com/Gorna3a/PixelTasks/releases/latest/download/PixelTasks-Linux-amd64.AppImage) | Portable; make executable, then run. |
+| **Linux** | DEB package (amd64) | [Download DEB](https://github.com/Gorna3a/PixelTasks/releases/latest/download/PixelTasks-Linux-amd64.deb) | For Debian/Ubuntu-based distros. |
+| **Linux** | RPM package (x86_64) | [Download RPM](https://github.com/Gorna3a/PixelTasks/releases/latest/download/PixelTasks-Linux-x86_64.rpm) | For Fedora/RHEL/openSUSE-based distros. |
+| **Android** | APK (ARM64) | [Download APK](https://github.com/Gorna3a/PixelTasks/releases/latest/download/PixelTasks-Android-arm64.apk) | For supported Android devices (ARM64). You may need to allow installs from your browser/file manager. |
+
+**Installation notes**
+- **Windows:** Download and run the EXE (recommended) or MSI installer. SmartScreen may warn on unsigned/unfamiliar apps until trust is established.
+- **Linux (AppImage):** After download, mark it executable (`chmod +x PixelTasks-Linux-amd64.AppImage`) and run it.
+- **Linux (DEB/RPM):** Install with your distro package manager.
+- **Android:** Install the APK and allow "Install unknown apps" for the source app if Android prompts you.
 
 ### Development builds (GitHub Actions)
 
-If you want to test in-progress builds before a public release, you can download workflow artifacts from GitHub Actions:
+If you want to test in-progress builds before a public release, use workflow artifacts from GitHub Actions (not stable release downloads):
 
 **[Release workflow runs (development artifacts)](https://github.com/Gorna3a/PixelTasks/actions/workflows/release.yml)**
 
-- Open a successful run and download the `android-apk`, `desktop-windows`, or `desktop-linux` artifact.
+- Open a successful `Release` workflow run and download the `android-apk`, `desktop-windows`, or `desktop-linux` artifact.
 - Development artifacts are for testing only and **may expire** after the retention period.
 - This repository does **not** store release binaries in Git.
 

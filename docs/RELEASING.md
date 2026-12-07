@@ -181,12 +181,21 @@ Paste the clipboard value into the `ANDROID_KEYSTORE_BASE64` GitHub secret, then
 
 ## Release asset naming (expected)
 
+Versioned assets (used by updater/signing/validation):
 - Android: `PixelTasks-Android-arm64-vX.Y.Z.apk`
 - Windows installers (distribution assets): `PixelTasks_X.Y.Z_x64_en-US.msi`, `PixelTasks_X.Y.Z_x64-setup.exe`
 - Windows updater (Tauri v2 standard mode, `createUpdaterArtifacts: true`): `PixelTasks_X.Y.Z_x64-setup.exe` + `PixelTasks_X.Y.Z_x64-setup.exe.sig` (NSIS is the automatic-update target; matches passive install mode). MSI remains a normal installer asset.
 - Linux distribution assets: `PixelTasks_X.Y.Z_amd64.AppImage`, `PixelTasks_X.Y.Z_amd64.deb`, `PixelTasks-X.Y.Z-1.x86_64.rpm`
 - Linux updater (Tauri v2 standard mode, `createUpdaterArtifacts: true`): `PixelTasks_X.Y.Z_amd64.AppImage` + `PixelTasks_X.Y.Z_amd64.AppImage.sig`
 - Updater metadata: `latest.json` (generated/validated during tag release flow if missing; manual validation may not include `latest.json`)
+
+Stable-named convenience copies (uploaded alongside versioned assets for README / direct-download links; not used by updater metadata):
+- `PixelTasks-Windows-x64-setup.exe`
+- `PixelTasks-Windows-x64.msi`
+- `PixelTasks-Linux-amd64.AppImage`
+- `PixelTasks-Linux-amd64.deb`
+- `PixelTasks-Linux-x86_64.rpm`
+- `PixelTasks-Android-arm64.apk`
 
 ## Update system behavior
 
