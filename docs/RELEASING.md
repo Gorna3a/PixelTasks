@@ -124,8 +124,8 @@ What it does **not** do:
 
 Download artifacts from the workflow run page:
 - `android-apk` (signed APK)
-- `desktop-windows` (Windows bundles + `.sig`, and `latest.json` if generated)
-- `desktop-linux` (Linux bundles + `.sig`, and `latest.json` if generated)
+- `desktop-windows` (MSI + NSIS installers and updater zips/signatures: `.msi`, `.exe`, `.nsis.zip`, `.msi.zip` + `.sig` files)
+- `desktop-linux` (AppImage/deb/rpm + AppImage updater archive: `.AppImage`, `.AppImage.tar.gz`, `.sig` files)
 
 ### Production release run (tag `v*`)
 
@@ -182,8 +182,11 @@ Paste the clipboard value into the `ANDROID_KEYSTORE_BASE64` GitHub secret, then
 ## Release asset naming (expected)
 
 - Android: `PixelTasks-Android-arm64-vX.Y.Z.apk`
-- Desktop: Tauri-generated installer/bundle names + updater signatures
-- Updater metadata: `latest.json` (expected in tag/release publishing flow; may not be present in manual validation runs)
+- Windows installers: `PixelTasks_X.Y.Z_x64_en-US.msi`, `PixelTasks_X.Y.Z_x64-setup.exe`
+- Windows updater (v1Compatible): `PixelTasks_X.Y.Z_x64-setup.nsis.zip` + `.sig` (selected as automatic-update target; NSIS matches passive install mode), `PixelTasks_X.Y.Z_x64_en-US.msi.zip` + `.sig` (also collected)
+- Linux: `PixelTasks_X.Y.Z_amd64.AppImage`, `PixelTasks_X.Y.Z_amd64.deb`, `PixelTasks-X.Y.Z-1.x86_64.rpm`
+- Linux updater (v1Compatible): `PixelTasks_X.Y.Z_amd64.AppImage.tar.gz` + `.sig`
+- Updater metadata: `latest.json` (generated/validated during tag release flow if missing; manual validation may not include `latest.json`)
 
 ## Update system behavior
 

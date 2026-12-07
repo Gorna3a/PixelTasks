@@ -266,22 +266,65 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p dist-desktop
-          find src-tauri/target/release/bundle -type f \( \
-            -name '*.AppImage' -o -name '*.AppImage.sig' -o \
-            -name '*.AppImage.tar.gz' -o -name '*.AppImage.tar.gz.sig' -o \
-            -name '*.deb' -o -name '*.deb.sig' -o \
-            -name '*.rpm' -o -name '*.rpm.sig' -o \
-            -name '*.tar.gz' -o -name '*.tar.gz.sig' -o \
-            -name 'latest.json' \
-          \) -not -path '*/bundle/appimage/tools/*' -print -exec cp {} dist-desktop/ \;
+
+          echo "== Bundle directory inventory =="
+          find src-tauri/target/release/bundle -type f | sort || true
+          echo "== End inventory =="
+
+          # Collect standard Linux bundles and Tauri updater artifacts (v1Compatible AppImage updater).
+          # Do NOT collect broad *.tar.gz (can capture deb internals like control.tar.gz/data.tar.gz).
+          shopt -s nullglob
+          copied=0
+          for f in \
+            src-tauri/target/release/bundle/appimage/*.AppImage \
+            src-tauri/target/release/bundle/appimage/*.AppImage.sig \
+            src-tauri/target/release/bundle/appimage/*.AppImage.tar.gz \
+            src-tauri/target/release/bundle/appimage/*.AppImage.tar.gz.sig \
+            src-tauri/target/release/bundle/deb/*.deb \
+            src-tauri/target/release/bundle/deb/*.deb.sig \
+            src-tauri/target/release/bundle/rpm/*.rpm \
+            src-tauri/target/release/bundle/rpm/*.rpm.sig \
+            src-tauri/target/release/bundle/**/latest.json
+          do
+            [ -e "$f" ] || continue
+            case "$f" in */appimage/tools/*) continue ;; esac
+            cp -v "$f" dist-desktop/
+            copied=$((copied+1))
+          done
+          echo "Copied $copied file(s)"
+
           echo "Collected artifacts:"
           ls -lh dist-desktop
-          # Require at least one updater signature and one bundle.
-          shopt -s nullglob
-          sigs=(dist-desktop/*.sig)
-          bundles=(dist-desktop/*.AppImage dist-desktop/*.deb dist-desktop/*.rpm dist-desktop/*.tar.gz)
-          if [ ${#sigs[@]} -eq 0 ]; then echo "Missing updater signature (.sig) artifacts"; exit 1; fi
-          if [ ${#bundles[@]} -eq 0 ]; then echo "Missing desktop bundle artifacts"; exit 1; fi
+
+          appimages=(dist-desktop/*.AppImage)
+          appimage_updater=(dist-desktop/*.AppImage.tar.gz)
+          appimage_updater_sig=(dist-desktop/*.AppImage.tar.gz.sig)
+          debs=(dist-desktop/*.deb)
+          rpms=(dist-desktop/*.rpm)
+
+          # Required for updater: AppImage updater archive + its signature.
+          if [ ${#appimages[@]} -eq 0 ]; then echo "Missing Linux AppImage bundle (*.AppImage)"; exit 1; fi
+          if [ ${#appimage_updater[@]} -eq 0 ]; then echo "Missing Linux AppImage updater archive (*.AppImage.tar.gz)"; exit 1; fi
+          if [ ${#appimage_updater_sig[@]} -eq 0 ]; then echo "Missing Linux AppImage updater signature (*.AppImage.tar.gz.sig)"; exit 1; fi
+
+          # Ensure each updater archive has a matching signature.
+          for a in "${appimage_updater[@]}"; do
+            base="$(basename "$a")"
+            if [ ! -f "dist-desktop/${base}.sig" ]; then echo "Missing signature for updater archive: ${base}"; exit 1; fi
+          done
+
+          # Sanity: no deb-internal tarballs / unexpected tar.gz files.
+          bad_tars=()
+          for f in dist-desktop/*.tar.gz; do
+            [ -e "$f" ] || continue
+            case "$(basename "$f")" in
+              *.AppImage.tar.gz) ;;
+              *) bad_tars+=("$f") ;;
+            esac
+          done
+          if [ ${#bad_tars[@]} -gt 0 ]; then echo "Unexpected tar.gz artifacts (possible package internals): ${bad_tars[*]}"; exit 1; fi
+
+          echo "Linux artifact validation OK (AppImage updater + signature present; deb/rpm count: ${#debs[@]}/${#rpms[@]})"
 
       - name: Collect desktop artifacts (Windows)
         if: matrix.platform == 'windows-latest'
@@ -289,19 +332,50 @@ jobs:
         run: |
           $ErrorActionPreference = 'Stop'
           New-Item -ItemType Directory -Force -Path dist-desktop | Out-Null
-          $files = Get-ChildItem -Path src-tauri/target/release/bundle -Recurse -File | Where-Object {
-            $_.Name -match '\.(msi|exe|zip|sig|json)$'
+
+          Write-Host '== Bundle directory inventory =='
+          Get-ChildItem -Path src-tauri/target/release/bundle -Recurse -File | Sort-Object FullName | ForEach-Object { $_.FullName }
+          Write-Host '== End inventory =='
+
+          # Collect standard installers and Tauri updater artifacts (v1Compatible: .nsis.zip/.msi.zip + .sig).
+          $patterns = @('*.msi','*.msi.sig','*.msi.zip','*.msi.zip.sig','*-setup.exe','*-setup.exe.sig','*.nsis.zip','*.nsis.zip.sig','latest.json')
+          $files = @()
+          foreach ($pattern in $patterns) {
+            $files += Get-ChildItem -Path src-tauri/target/release/bundle -Recurse -File -Filter $pattern -ErrorAction SilentlyContinue
           }
-          if (-not $files) { throw 'No desktop artifacts found' }
-          $files | ForEach-Object { Copy-Item $_.FullName -Destination dist-desktop -Force }
+          $files = $files | Sort-Object FullName -Unique
+          if (-not $files) { throw 'No desktop artifacts found in src-tauri/target/release/bundle' }
+
+          foreach ($f in $files) {
+            Copy-Item $f.FullName -Destination (Join-Path dist-desktop $f.Name) -Force
+            Write-Host "Collected: $($f.Name)"
+          }
+
           Write-Host 'Collected artifacts:'
           Get-ChildItem dist-desktop | Sort-Object Name | Format-Table Name,Length
-          $sigs = Get-ChildItem dist-desktop -File | Where-Object { $_.Name -like '*.sig' }
-          $bundles = Get-ChildItem dist-desktop -File | Where-Object { $_.Name -match '\.(msi|exe|zip)$' -and $_.Name -notlike '*.sig' }
-          $updater = Get-ChildItem dist-desktop -File | Where-Object { $_.Name -match '\.(nsis\.zip|msi\.zip)$' -and $_.Name -notlike '*.sig' }
-          if (-not $sigs) { throw 'Missing updater signature (.sig) artifacts' }
-          if (-not $bundles) { throw 'Missing desktop bundle artifacts' }
-          if (-not $updater) { Write-Host 'Warning: no updater zip bundles found (nsis.zip/msi.zip); updater metadata may be incomplete.' }
+
+          $msi = @(Get-ChildItem dist-desktop -File | Where-Object { $_.Name -like '*.msi' })
+          $nsisExe = @(Get-ChildItem dist-desktop -File | Where-Object { $_.Name -like '*-setup.exe' })
+          $nsisZip = @(Get-ChildItem dist-desktop -File | Where-Object { $_.Name -like '*.nsis.zip' })
+          $nsisZipSig = @(Get-ChildItem dist-desktop -File | Where-Object { $_.Name -like '*.nsis.zip.sig' })
+          $msiZip = @(Get-ChildItem dist-desktop -File | Where-Object { $_.Name -like '*.msi.zip' })
+          $msiZipSig = @(Get-ChildItem dist-desktop -File | Where-Object { $_.Name -like '*.msi.zip.sig' })
+
+          if (-not $msi) { throw 'Missing Windows MSI installer (*.msi)' }
+          if (-not $nsisExe) { throw 'Missing Windows NSIS installer (*-setup.exe)' }
+          if (-not $nsisZip) { throw 'Missing Windows NSIS updater archive (*.nsis.zip)' }
+          if (-not $nsisZipSig) { throw 'Missing Windows NSIS updater signature (*.nsis.zip.sig)' }
+          if (-not $msiZip) { throw 'Missing Windows MSI updater archive (*.msi.zip)' }
+          if (-not $msiZipSig) { throw 'Missing Windows MSI updater signature (*.msi.zip.sig)' }
+
+          foreach ($pair in @(
+            @{ asset = $nsisZip[0].Name; sig = $nsisZipSig[0].Name; expectedSig = $nsisZip[0].Name + '.sig' },
+            @{ asset = $msiZip[0].Name; sig = $msiZipSig[0].Name; expectedSig = $msiZip[0].Name + '.sig' }
+          )) {
+            if (-not (Test-Path (Join-Path dist-desktop $pair.expectedSig))) { throw "Missing signature for updater archive: $($pair.asset)" }
+          }
+
+          Write-Host 'Windows artifact validation OK'
 
       - name: Upload desktop workflow artifacts
         uses: actions/upload-artifact@v4
@@ -388,15 +462,94 @@ jobs:
             echo "latest.json already present"
             exit 0
           fi
+
           VERSION="${TAG_NAME#v}"
           PUB_DATE=$(date -u +%Y-%m-%dT%H:%M:%SZ)
-          LINUX_SIG=$(ls release-assets/linux/*.AppImage.sig 2>/dev/null | head -n1 || true)
-          WIN_SIG=$(ls release-assets/windows/*.nsis.zip.sig 2>/dev/null | head -n1 || ls release-assets/windows/*.msi.sig 2>/dev/null | head -n1 || ls release-assets/windows/*.exe.sig 2>/dev/null | head -n1 || true)
-          LINUX_ASSET=$(basename "$(ls release-assets/linux/*.AppImage 2>/dev/null | head -n1 || true)" 2>/dev/null || true)
-          WIN_ASSET=$(basename "$(ls release-assets/windows/*.nsis.zip 2>/dev/null | head -n1 || ls release-assets/windows/*.msi 2>/dev/null | head -n1 || ls release-assets/windows/*.exe 2>/dev/null | head -n1 || true)" 2>/dev/null || true)
-          export VERSION PUB_DATE LINUX_SIG WIN_SIG LINUX_ASSET WIN_ASSET
-          node -e "const fs=require('fs'); const v=process.env.VERSION; const pub=process.env.PUB_DATE; const repo=process.env.REPO; const tag=process.env.TAG_NAME; const linuxAsset=process.env.LINUX_ASSET||''; const winAsset=process.env.WIN_ASSET||''; const linuxSig=process.env.LINUX_SIG?fs.readFileSync(process.env.LINUX_SIG,'utf8').trim():''; const winSig=process.env.WIN_SIG?fs.readFileSync(process.env.WIN_SIG,'utf8').trim():''; const platforms={}; if(linuxAsset&&linuxSig) platforms['linux-x86_64']={signature:linuxSig,url:'https://github.com/'+repo+'/releases/download/'+tag+'/'+linuxAsset}; if(winAsset&&winSig) platforms['windows-x86_64']={signature:winSig,url:'https://github.com/'+repo+'/releases/download/'+tag+'/'+winAsset}; if(!Object.keys(platforms).length){console.error('Could not generate latest.json: missing platform assets/signatures'); process.exit(1);} fs.writeFileSync('release-assets/latest.json', JSON.stringify({version:v,notes:'See GitHub release notes.',pub_date:pub,platforms},null,2)); console.log('generated latest.json');"
+
+          # v1Compatible updater assets:
+          # - Linux AppImage updater: *.AppImage.tar.gz + *.AppImage.tar.gz.sig
+          # - Windows updater: NSIS (*.nsis.zip + *.nsis.zip.sig) chosen deliberately (matches passive install mode).
+          LINUX_ASSET=$(basename "$(ls release-assets/linux/*.AppImage.tar.gz 2>/dev/null | head -n1 || true)" 2>/dev/null || true)
+          LINUX_SIG_FILE=$(ls release-assets/linux/*.AppImage.tar.gz.sig 2>/dev/null | head -n1 || true)
+          WIN_ASSET=$(basename "$(ls release-assets/windows/*.nsis.zip 2>/dev/null | head -n1 || true)" 2>/dev/null || true)
+          WIN_SIG_FILE=$(ls release-assets/windows/*.nsis.zip.sig 2>/dev/null | head -n1 || true)
+
+          if [ -z "$LINUX_ASSET" ] || [ -z "$LINUX_SIG_FILE" ]; then
+            echo "Missing Linux updater asset/signature (*.AppImage.tar.gz / *.AppImage.tar.gz.sig)"; exit 1
+          fi
+          if [ -z "$WIN_ASSET" ] || [ -z "$WIN_SIG_FILE" ]; then
+            echo "Missing Windows NSIS updater asset/signature (*.nsis.zip / *.nsis.zip.sig)"; exit 1
+          fi
+
+          export VERSION PUB_DATE LINUX_ASSET WIN_ASSET LINUX_SIG_FILE WIN_SIG_FILE
+          node -e "const fs=require('fs'); const v=process.env.VERSION; const pub=process.env.PUB_DATE; const repo=process.env.REPO; const tag=process.env.TAG_NAME; const linuxAsset=process.env.LINUX_ASSET; const winAsset=process.env.WIN_ASSET; const linuxSig=fs.readFileSync(process.env.LINUX_SIG_FILE,'utf8').trim(); const winSig=fs.readFileSync(process.env.WIN_SIG_FILE,'utf8').trim(); if(!linuxSig||!winSig) throw new Error('Empty updater signature'); const platforms={ 'linux-x86_64':{signature:linuxSig,url:'https://github.com/'+repo+'/releases/download/'+tag+'/'+linuxAsset}, 'windows-x86_64':{signature:winSig,url:'https://github.com/'+repo+'/releases/download/'+tag+'/'+winAsset} }; const obj={version:v,notes:'See GitHub release notes.',pub_date:pub,platforms}; fs.writeFileSync('release-assets/latest.json', JSON.stringify(obj,null,2)); console.log('generated latest.json');"
           cat release-assets/latest.json
+
+      - name: Validate updater metadata and release assets
+        shell: bash
+        env:
+          TAG_NAME: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          node - <<'NODE'
+          const fs = require('fs');
+          const path = require('path');
+          const tag = process.env.TAG_NAME;
+          const version = tag.replace(/^v/, '');
+          const roots = ['release-assets/android', 'release-assets/linux', 'release-assets/windows', 'release-assets'];
+          const files = new Map();
+          for (const root of roots) {
+            if (!fs.existsSync(root)) continue;
+            for (const entry of fs.readdirSync(root)) {
+              const full = path.join(root, entry);
+              if (fs.statSync(full).isFile()) files.set(entry, full);
+            }
+          }
+          const names = [...files.keys()].sort();
+          console.log('Assets:', names.join(', '));
+
+          function mustExist(name, label=name) {
+            if (!files.has(name)) throw new Error(`Missing ${label}: ${name}`);
+            const size = fs.statSync(files.get(name)).size;
+            if (size <= 0) throw new Error(`Empty file: ${name}`);
+            return files.get(name);
+          }
+
+          // Standard installers
+          mustExist(`PixelTasks-Android-arm64-v${version}.apk`);
+          if (![...names].some(n => n.endsWith('.msi') && !n.endsWith('.msi.zip'))) throw new Error('Missing Windows MSI installer');
+          if (![...names].some(n => n.endsWith('-setup.exe'))) throw new Error('Missing Windows NSIS installer');
+          if (![...names].some(n => n.endsWith('.AppImage') && !n.endsWith('.AppImage.tar.gz'))) throw new Error('Missing Linux AppImage');
+
+          // Updater archives + signatures
+          mustExist([...names].find(n => n.endsWith('.AppImage.tar.gz')) || 'MISSING_APPIMAGE_TAR_GZ', 'Linux AppImage updater archive');
+          mustExist([...names].find(n => n.endsWith('.AppImage.tar.gz.sig')) || 'MISSING_APPIMAGE_TAR_GZ_SIG', 'Linux AppImage updater signature');
+          mustExist([...names].find(n => n.endsWith('.nsis.zip')) || 'MISSING_NSIS_ZIP', 'Windows NSIS updater archive');
+          mustExist([...names].find(n => n.endsWith('.nsis.zip.sig')) || 'MISSING_NSIS_ZIP_SIG', 'Windows NSIS updater signature');
+
+          // latest.json validation
+          const latestPath = mustExist('latest.json');
+          const latest = JSON.parse(fs.readFileSync(latestPath, 'utf8'));
+          if (latest.version !== version) throw new Error(`latest.json version mismatch: ${latest.version} != ${version}`);
+          if (!latest.platforms || typeof latest.platforms !== 'object') throw new Error('latest.json missing platforms');
+
+          for (const [key, expectedPrefix] of [['linux-x86_64', '.AppImage.tar.gz'], ['windows-x86_64', '.nsis.zip']]) {
+            const p = latest.platforms[key];
+            if (!p) throw new Error(`latest.json missing platform ${key}`);
+            if (typeof p.url !== 'string' || !p.url.includes(`/releases/download/${tag}/`)) throw new Error(`Invalid URL for ${key}`);
+            if (typeof p.signature !== 'string' || !p.signature.trim()) throw new Error(`Missing signature for ${key}`);
+            const assetName = p.url.split('/').pop();
+            if (!assetName.endsWith(expectedPrefix)) throw new Error(`Unexpected updater asset for ${key}: ${assetName}`);
+            const assetPath = mustExist(assetName, `updater asset referenced by ${key}`);
+            const sigName = assetName + '.sig';
+            const sigPath = mustExist(sigName, `signature file for ${key}`);
+            const sigContent = fs.readFileSync(sigPath, 'utf8').trim();
+            if (!sigContent) throw new Error(`Empty signature file: ${sigName}`);
+            if (p.signature.trim() !== sigContent) throw new Error(`latest.json signature does not match ${sigName}`);
+            console.log(`OK ${key}: ${assetName}`);
+          }
+          console.log('Release asset validation OK');
+          NODE
 
       - name: Upload assets to draft release
         uses: actions/github-script@v7
@@ -455,21 +608,42 @@ jobs:
             const { owner, repo } = context.repo;
             const release_id = Number('${{ needs.create-release.outputs.release_id }}');
             const release = await github.rest.repos.getRelease({ owner, repo, release_id });
-            const names = (release.data.assets || []).map(a => a.name);
+            const assets = release.data.assets || [];
+            const names = assets.map(a => a.name);
             const tag = process.env.GITHUB_REF_NAME;
             const version = tag.replace(/^v/, '');
+
             const required = [`PixelTasks-Android-arm64-v${version}.apk`];
-            const missing = required.filter(r => !names.some(n => n === r));
-            if (missing.length) {
-              core.setFailed(`Missing required release assets: ${missing.join(', ')}`);
+            const missing = required.filter(r => !names.includes(r));
+            if (missing.length) { core.setFailed(`Missing required release assets: ${missing.join(', ')}`); return; }
+
+            const hasMsi = names.some(n => n.endsWith('.msi') && !n.endsWith('.msi.zip'));
+            const hasNsisExe = names.some(n => n.endsWith('-setup.exe'));
+            const hasNsisZip = names.some(n => n.endsWith('.nsis.zip'));
+            const hasNsisZipSig = names.some(n => n.endsWith('.nsis.zip.sig'));
+            const hasAppImage = names.some(n => n.endsWith('.AppImage') && !n.endsWith('.AppImage.tar.gz'));
+            const hasAppImageUpdater = names.some(n => n.endsWith('.AppImage.tar.gz'));
+            const hasAppImageUpdaterSig = names.some(n => n.endsWith('.AppImage.tar.gz.sig'));
+            const hasLatestJson = names.includes('latest.json');
+            if (!hasMsi || !hasNsisExe || !hasNsisZip || !hasNsisZipSig || !hasAppImage || !hasAppImageUpdater || !hasAppImageUpdaterSig || !hasLatestJson) {
+              core.setFailed(`Missing required artifacts: msi=${hasMsi} nsisExe=${hasNsisExe} nsisZip=${hasNsisZip} nsisZipSig=${hasNsisZipSig} appImage=${hasAppImage} appImageUpdater=${hasAppImageUpdater} appImageUpdaterSig=${hasAppImageUpdaterSig} latestJson=${hasLatestJson}`);
               return;
             }
-            const hasUpdaterSig = names.some(n => n.endsWith('.sig'));
-            const hasLatestJson = names.some(n => n === 'latest.json');
-            const hasLinux = names.some(n => n.endsWith('.AppImage') || n.endsWith('.deb') || n.endsWith('.rpm'));
-            const hasWindows = names.some(n => n.endsWith('.msi') || n.endsWith('.exe') || n.endsWith('.nsis.zip'));
-            if (!hasUpdaterSig || !hasLatestJson || !hasLinux || !hasWindows) {
-              core.setFailed(`Missing required platform/updater artifacts. sig=${hasUpdaterSig} latestJson=${hasLatestJson} linux=${hasLinux} windows=${hasWindows}`);
-              return;
+
+            // Validate latest.json points to actual uploaded assets and contains non-empty signatures.
+            const latestAsset = assets.find(a => a.name === 'latest.json');
+            const latestRes = await github.request('GET {url}', { url: latestAsset.url, headers: { accept: 'application/octet-stream' } });
+            const latestText = Buffer.from(latestRes.data).toString('utf8');
+            let latest;
+            try { latest = JSON.parse(latestText); } catch (e) { core.setFailed('latest.json is not valid JSON'); return; }
+            if (latest.version !== version) { core.setFailed(`latest.json version mismatch: ${latest.version} != ${version}`); return; }
+            for (const key of ['linux-x86_64', 'windows-x86_64']) {
+              const p = latest.platforms?.[key];
+              if (!p?.url || !p?.signature) { core.setFailed(`latest.json missing ${key} url/signature`); return; }
+              const assetName = p.url.split('/').pop();
+              if (!names.includes(assetName)) { core.setFailed(`latest.json ${key} references missing asset: ${assetName}`); return; }
+              const sigName = assetName + '.sig';
+              if (!names.includes(sigName)) { core.setFailed(`Missing signature asset for ${key}: ${sigName}`); return; }
             }
+
             await github.rest.repos.updateRelease({ owner, repo, release_id, draft: false, prerelease: false });
