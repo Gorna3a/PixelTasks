@@ -93,20 +93,61 @@ Then copy the **public key** into `src-tauri/tauri.conf.json` (`plugins.updater.
 
 ## GitHub Actions release automation
 
-Workflow: `.github/workflows/release.yml`  
 Triggers:
-- `workflow_dispatch` (manual validation run, **no publishing**)
-- `push` tag matching `v*` (production release run)
+- `push` tag matching `v*` (**Stage 1**: build + validate + create/upload **draft** release; **no publish**)
+- `workflow_dispatch` (manual action):
+  - `mode=validate` (manual build/validation run, no release/publish)
+  - `mode=publish` + `release_tag` (manual **Stage 2** publish of an existing draft release)
 
-### Manual validation run (`workflow_dispatch`)
+### Stage 1 ? Prepare draft (tag `v*` push)
+
+Pushing a version tag (for example `v0.1.0`) prepares a draft release but does **not** make it public.
+
+The workflow:
+1. Validates tag/version consistency (`package.json`, `tauri.conf.json`, `Cargo.toml`, Android `tauri.properties`) and versionCode continuity checks.
+2. Builds Android ARM64 release APK and verifies signature.
+3. Builds Windows/Linux desktop artifacts with Tauri signing.
+4. Creates a **draft** GitHub Release for the tag (if one does not already exist).
+5. Generates/validates `latest.json` (updater metadata) and validates required versioned updater artifacts/signatures.
+6. Resolves the tag to its underlying commit SHA (annotated tags dereferenced) and verifies it matches the workflow build SHA (`GITHUB_SHA`), then creates `PixelTasks-release-metadata.json`.
+7. Uploads build artifacts (including stable download aliases and release metadata) to the draft release.
+
+**Important:** pushing a tag alone never publishes a release. The draft remains unpublished for human review.
+
+### Stage 2 ? Publish draft (manual `workflow_dispatch`, `mode=publish`)
+
+Publishing is a separate explicit action.
+
+Steps:
+1. Review the draft release and assets in GitHub Releases.
+2. GitHub -> Actions -> **Release** workflow -> **Run workflow**.
+3. Select `mode`: `publish`.
+4. Enter `release_tag` (exact tag, e.g. `v0.1.0`).
+5. Run the workflow.
+
+The publish job:
+- Requires an explicit `release_tag` input (`vX.Y.Z` format).
+- Locates the existing GitHub release for that exact tag.
+- Refuses to publish if no matching release exists, if it is not a draft, or if it is already published.
+- Revalidates version/tag agreement (`latest.json` version matches tag version).
+- Revalidates required versioned updater artifacts, signatures, and `latest.json` references.
+- Requires `PixelTasks-release-metadata.json` and validates its tag/version/source commit SHA.
+- Resolves the current Git tag to its underlying commit SHA (annotated tags dereferenced) and refuses to publish if it differs from the recorded build commit SHA.
+- Revalidates all six stable download alias assets (exact filenames).
+- Publishes only that matching draft release.
+
+It does **not** create a new release, upload build artifacts, or build anything.
+
+### Manual validation run (`workflow_dispatch`, `mode=validate`)
 
 Use this for manual build/signing validation on a branch (no release publishing). It does **not** test the complete tag-release path.
 
 Steps:
 1. GitHub -> Actions -> **Release** workflow.
 2. Click **Run workflow**.
-3. Select branch `main` (or the branch to validate).
-4. Run the workflow.
+3. Select `mode`: `validate` (default).
+4. Select branch `main` (or the branch to validate).
+5. Run the workflow.
 
 What it does:
 - Validates version consistency (`npm run version:check` / version file alignment).
@@ -116,7 +157,7 @@ What it does:
 - Collects desktop bundles and updater `.sig` artifacts (Tauri v2 standard updater mode: signed installer artifacts).
 - Uploads downloadable workflow artifacts for inspection (no GitHub Release).
 
-What it does **not** do (tag-only release jobs are gated by `push` on `refs/tags/v*`):
+What it does **not** do (release jobs are tag-only for draft preparation; publish is manual-only):
 - No draft GitHub Release creation.
 - No GitHub Release asset upload.
 - No `latest.json` generation/upload for a release.
@@ -128,18 +169,6 @@ Download artifacts from the workflow run page:
 - `android-apk` (signed APK)
 - `desktop-windows` (MSI + NSIS installers and updater signatures: `.msi`, `.msi.sig`, `*-setup.exe`, `*-setup.exe.sig`)
 - `desktop-linux` (AppImage/deb/rpm + AppImage updater signature: `.AppImage`, `.AppImage.sig`, `.deb`, `.rpm`, and their `.sig` files)
-
-### Production release run (tag `v*`)
-
-The workflow:
-1. Validates tag/version consistency (`package.json`, `tauri.conf.json`, `Cargo.toml`, Android `tauri.properties`) and versionCode continuity checks.
-2. Builds Android ARM64 release APK and verifies signature.
-3. Builds Windows/Linux desktop artifacts with Tauri signing.
-4. Creates a **draft** GitHub Release for the tag.
-5. Uploads build artifacts to the draft release.
-6. Publishes the release only if required assets are present.
-
-Publishing is gated by `github.event_name == 'push'` and `refs/tags/v*` and only runs after successful build/upload jobs.
 
 ## Required GitHub repository secrets
 
@@ -165,7 +194,7 @@ Configure in GitHub: **Settings -> Secrets and variables -> Actions**
 
 Paste the clipboard value into the `ANDROID_KEYSTORE_BASE64` GitHub secret, then clear clipboard.
 
-## Release procedure (manual trigger, automated build)
+## Release procedure (two-stage: draft preparation + manual publish)
 
 1. Bump versions and Android `versionCode` in the files listed above.
 2. Update changelog/release notes (GitHub release notes can be auto/generated and edited).
@@ -176,10 +205,11 @@ Paste the clipboard value into the `ANDROID_KEYSTORE_BASE64` GitHub secret, then
    git tag vX.Y.Z
    git push origin vX.Y.Z
    ```
-6. Watch GitHub Actions `Release` workflow.
-7. Confirm draft assets are uploaded and the workflow publishes the release.
-8. Verify release assets (Android APK name, desktop bundles, updater signatures/metadata).
-9. Test in-app updater on a real device/desktop install.
+6. Watch the GitHub Actions `Release` workflow (tag push run). It builds, validates, creates/uploads a **draft** release, then stops (it does **not** publish).
+7. Review the draft release in GitHub Releases: verify assets (Android APK, desktop bundles, stable download aliases, updater signatures/metadata, `latest.json`) and release notes.
+8. Manually publish the draft: Actions -> **Release** -> Run workflow -> `mode=publish`, `release_tag=vX.Y.Z`.
+9. Confirm the workflow revalidated assets and published the matching draft release.
+10. Test in-app updater on a real device/desktop install after publication.
 
 ## Release asset naming (expected)
 
@@ -190,6 +220,7 @@ Versioned assets (used by updater/signing/validation):
 - Linux distribution assets: `PixelTasks_X.Y.Z_amd64.AppImage`, `PixelTasks_X.Y.Z_amd64.deb`, `PixelTasks-X.Y.Z-1.x86_64.rpm`
 - Linux updater (Tauri v2 standard mode, `createUpdaterArtifacts: true`): `PixelTasks_X.Y.Z_amd64.AppImage` + `PixelTasks_X.Y.Z_amd64.AppImage.sig`
 - Updater metadata: `latest.json` (generated/validated during tag release flow if missing; manual validation may not include `latest.json`)
+- Release integrity metadata: `PixelTasks-release-metadata.json` (tag/version/source commit SHA binding; required before manual publish)
 
 Stable-named convenience copies (uploaded alongside versioned assets for README / direct-download links; not used by updater metadata):
 - `PixelTasks-Windows-x64-setup.exe`
@@ -225,7 +256,8 @@ Stable-named convenience copies (uploaded alongside versioned assets for README 
 
 ## Safe recovery from a failed release
 
-- If workflow fails before publish, draft release remains unpublished; fix issue and rerun/re-tag carefully.
+- If the Stage 1 tag workflow fails, the release may be missing or remain an unpublished draft; fix the issue and rerun/re-tag carefully.
+- If the Stage 2 manual publish workflow fails, the draft release remains unpublished; fix the issue and rerun the publish workflow for the same tag after review.
 - Do **not** reuse a version tag for different binaries. Bump patch version instead.
 - Do **not** reuse/increment-down Android `versionCode`.
 - Never replace the Android release keystore.

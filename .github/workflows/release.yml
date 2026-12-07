@@ -5,9 +5,22 @@ on:
     tags:
       - "v*"
   workflow_dispatch:
+    inputs:
+      mode:
+        description: "validate = build/validate only; publish = publish existing draft release for an exact tag"
+        required: true
+        type: choice
+        options:
+          - validate
+          - publish
+        default: validate
+      release_tag:
+        description: "Release tag to publish (required when mode=publish, e.g. v0.1.0)"
+        required: false
+        type: string
 
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
   group: release-${{ github.ref }}
@@ -19,6 +32,7 @@ env:
 jobs:
   validate:
     name: Validate version
+    if: github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.mode == 'validate')
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -378,6 +392,8 @@ jobs:
     name: Create draft release (tag only)
     needs: validate
     if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    permissions:
+      contents: write
     runs-on: ubuntu-latest
     outputs:
       release_id: ${{ steps.create.outputs.id }}
@@ -412,6 +428,8 @@ jobs:
     name: Upload release assets (tag only)
     needs: [create-release, build-android, build-desktop]
     if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    permissions:
+      contents: write
     runs-on: ubuntu-latest
     steps:
       - name: Download Android artifact
@@ -579,6 +597,70 @@ jobs:
 
           echo "Stable-named download copies created in release-assets/"
 
+      - name: Create release metadata (commit binding)
+        uses: actions/github-script@v7
+        env:
+          TAG_NAME: ${{ github.ref_name }}
+          BUILD_SHA: ${{ github.sha }}
+        with:
+          script: |
+            const fs = require('fs');
+            const path = require('path');
+            const { owner, repo } = context.repo;
+            const tag = process.env.TAG_NAME;
+            const buildSha = process.env.BUILD_SHA;
+            const version = tag.replace(/^v/, '');
+
+            if (!buildSha || !/^[0-9a-f]{40}$/i.test(buildSha)) {
+              core.setFailed(`Invalid build SHA: ${buildSha}`);
+              return;
+            }
+
+            // Resolve the exact tag ref to its underlying commit SHA (handle annotated tags).
+            const refRes = await github.rest.git.getRef({ owner, repo, ref: `tags/${tag}` });
+            const refObj = refRes.data.object;
+            let tagCommitSha = null;
+            if (refObj.type === 'commit') {
+              tagCommitSha = refObj.sha;
+            } else if (refObj.type === 'tag') {
+              const tagRes = await github.rest.git.getTag({ owner, repo, tag_sha: refObj.sha });
+              const tagObj = tagRes.data;
+              if (tagObj.object.type !== 'commit') {
+                core.setFailed(`Unsupported annotated tag target type: ${tagObj.object.type} (expected commit)`);
+                return;
+              }
+              tagCommitSha = tagObj.object.sha;
+            } else {
+              core.setFailed(`Unsupported tag ref object type: ${refObj.type}`);
+              return;
+            }
+
+            if (!tagCommitSha || !/^[0-9a-f]{40}$/i.test(tagCommitSha)) {
+              core.setFailed(`Resolved tag commit SHA is invalid: ${tagCommitSha}`);
+              return;
+            }
+            if (tagCommitSha.toLowerCase() !== buildSha.toLowerCase()) {
+              core.setFailed(`Tag/commit mismatch: tag ${tag} resolves to ${tagCommitSha}, but workflow build SHA is ${buildSha}`);
+              return;
+            }
+
+            const metadata = {
+              schema: 1,
+              tag,
+              version,
+              source_commit_sha: buildSha.toLowerCase(),
+              tag_commit_sha: tagCommitSha.toLowerCase(),
+              workflow_run_id: String(process.env.GITHUB_RUN_ID || ''),
+              workflow_run_attempt: String(process.env.GITHUB_RUN_ATTEMPT || ''),
+              repository: `${owner}/${repo}`
+            };
+
+            const outPath = path.join('release-assets', 'PixelTasks-release-metadata.json');
+            fs.mkdirSync('release-assets', { recursive: true });
+            fs.writeFileSync(outPath, JSON.stringify(metadata, null, 2) + '\n', 'utf8');
+            core.info(`Release metadata written: ${outPath}`);
+            core.info(`Bound tag ${tag} -> commit ${buildSha.toLowerCase()}`);
+
       - name: Upload assets to draft release
         uses: actions/github-script@v7
         env:
@@ -624,26 +706,74 @@ jobs:
             }
 
   publish-release:
-    name: Publish release (tag only)
-    needs: [create-release, upload-release-assets, build-android, build-desktop]
-    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    name: Publish existing draft release (manual only)
+    if: github.event_name == 'workflow_dispatch' && inputs.mode == 'publish'
+    permissions:
+      contents: write
     runs-on: ubuntu-latest
     steps:
-      - name: Publish draft release
+      - name: Validate publish input
+        id: input
+        shell: bash
+        env:
+          RELEASE_TAG: ${{ inputs.release_tag }}
+        run: |
+          set -euo pipefail
+          TAG="${RELEASE_TAG:-}"
+          if [ -z "$TAG" ]; then
+            echo "Missing required input: release_tag (example: v0.1.0)" >&2
+            exit 1
+          fi
+          if ! [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+([-.+][0-9A-Za-z.-]+)?$ ]]; then
+            echo "Invalid release_tag format: $TAG (expected vX.Y.Z)" >&2
+            exit 1
+          fi
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "version=${TAG#v}" >> "$GITHUB_OUTPUT"
+
+      - name: Publish matching draft release after revalidation
         uses: actions/github-script@v7
+        env:
+          RELEASE_TAG: ${{ steps.input.outputs.tag }}
+          RELEASE_VERSION: ${{ steps.input.outputs.version }}
         with:
           script: |
             const { owner, repo } = context.repo;
-            const release_id = Number('${{ needs.create-release.outputs.release_id }}');
-            const release = await github.rest.repos.getRelease({ owner, repo, release_id });
-            const assets = release.data.assets || [];
-            const names = assets.map(a => a.name);
-            const tag = process.env.GITHUB_REF_NAME;
-            const version = tag.replace(/^v/, '');
+            const tag = process.env.RELEASE_TAG;
+            const version = process.env.RELEASE_VERSION;
 
-            const required = [`PixelTasks-Android-arm64-v${version}.apk`];
-            const missing = required.filter(r => !names.includes(r));
-            if (missing.length) { core.setFailed(`Missing required release assets: ${missing.join(', ')}`); return; }
+            // Locate the existing draft release for this exact tag. Do not create/upload anything.
+            let release;
+            try {
+              const res = await github.rest.repos.getReleaseByTag({ owner, repo, tag });
+              release = res.data;
+            } catch (e) {
+              if (e.status === 404) {
+                core.setFailed(`No GitHub release found for tag ${tag}. Create/upload the draft via the tag-triggered Release workflow first.`);
+                return;
+              }
+              throw e;
+            }
+
+            if (release.tag_name !== tag) {
+              core.setFailed(`Release tag mismatch: expected ${tag}, got ${release.tag_name}`);
+              return;
+            }
+            if (release.draft !== true) {
+              core.setFailed(`Refusing to publish: release ${tag} is not a draft (draft=${release.draft}, prerelease=${release.prerelease}).`);
+              return;
+            }
+
+            const assets = release.assets || [];
+            const names = assets.map(a => a.name);
+            core.info(`Found draft release ${tag} (id=${release.id}) with ${assets.length} asset(s).`);
+
+            // Version/tag agreement checks
+            const expectedVersionedApk = `PixelTasks-Android-arm64-v${version}.apk`;
+            if (!names.includes(expectedVersionedApk)) {
+              core.setFailed(`Missing required versioned Android APK for ${tag}: ${expectedVersionedApk}`);
+              return;
+            }
 
             const hasMsi = names.some(n => n.endsWith('.msi') && !n.endsWith('.msi.zip'));
             const hasNsisExe = names.some(n => n.endsWith('-setup.exe'));
@@ -652,28 +782,104 @@ jobs:
             const hasAppImageSig = names.some(n => n.endsWith('.AppImage.sig') && !n.endsWith('.AppImage.tar.gz.sig'));
             const hasLatestJson = names.includes('latest.json');
             if (!hasMsi || !hasNsisExe || !hasNsisSig || !hasAppImage || !hasAppImageSig || !hasLatestJson) {
-              core.setFailed(`Missing required artifacts: msi=${hasMsi} nsisExe=${hasNsisExe} nsisSig=${hasNsisSig} appImage=${hasAppImage} appImageSig=${hasAppImageSig} latestJson=${hasLatestJson}`);
+              core.setFailed(`Missing required versioned updater artifacts: msi=${hasMsi} nsisExe=${hasNsisExe} nsisSig=${hasNsisSig} appImage=${hasAppImage} appImageSig=${hasAppImageSig} latestJson=${hasLatestJson}`);
               return;
             }
 
-            // Validate latest.json points to actual uploaded assets and contains non-empty signatures.
+            // Revalidate latest.json points to actual uploaded assets and contains matching signatures.
             const latestAsset = assets.find(a => a.name === 'latest.json');
-            const latestRes = await github.request('GET {url}', { url: latestAsset.url, headers: { accept: 'application/octet-stream' } });
+            const latestRes = await github.request('GET {url}', {
+              url: latestAsset.url,
+              headers: { accept: 'application/octet-stream' }
+            });
             const latestText = Buffer.from(latestRes.data).toString('utf8');
             let latest;
             try { latest = JSON.parse(latestText); } catch (e) { core.setFailed('latest.json is not valid JSON'); return; }
-            if (latest.version !== version) { core.setFailed(`latest.json version mismatch: ${latest.version} != ${version}`); return; }
+            if (latest.version !== version) {
+              core.setFailed(`latest.json version mismatch: ${latest.version} != ${version} (from tag ${tag})`);
+              return;
+            }
             for (const key of ['linux-x86_64', 'windows-x86_64']) {
               const p = latest.platforms?.[key];
               if (!p?.url || !p?.signature) { core.setFailed(`latest.json missing ${key} url/signature`); return; }
               const assetName = p.url.split('/').pop();
+              if (!assetName) { core.setFailed(`latest.json missing asset name for ${key}`); return; }
+              if (!p.url.includes(`/releases/download/${tag}/`)) {
+                core.setFailed(`latest.json URL for ${key} does not reference tag ${tag}: ${p.url}`);
+                return;
+              }
               if (!names.includes(assetName)) { core.setFailed(`latest.json ${key} references missing asset: ${assetName}`); return; }
               const sigName = assetName + '.sig';
               if (!names.includes(sigName)) { core.setFailed(`Missing signature asset for ${key}: ${sigName}`); return; }
+              const sigAsset = assets.find(a => a.name === sigName);
+              const sigRes = await github.request('GET {url}', {
+                url: sigAsset.url,
+                headers: { accept: 'application/octet-stream' }
+              });
+              const sigText = Buffer.from(sigRes.data).toString('utf8').trim();
+              if (!sigText) { core.setFailed(`Empty signature asset: ${sigName}`); return; }
+              if (p.signature.trim() !== sigText) { core.setFailed(`latest.json signature does not match asset signature for ${key} (${sigName})`); return; }
+              core.info(`Updater asset OK (${key}): ${assetName}`);
             }
 
+            // Require release metadata and verify the current tag points to the recorded build commit.
+            const metadataName = 'PixelTasks-release-metadata.json';
+            const metadataAsset = assets.find(a => a.name === metadataName);
+            if (!metadataAsset) {
+              core.setFailed(`Missing required release metadata asset: ${metadataName}`);
+              return;
+            }
+            const metadataRes = await github.request('GET {url}', {
+              url: metadataAsset.url,
+              headers: { accept: 'application/octet-stream' }
+            });
+            const metadataText = Buffer.from(metadataRes.data).toString('utf8');
+            let metadata;
+            try { metadata = JSON.parse(metadataText); } catch (e) { core.setFailed(`${metadataName} is not valid JSON`); return; }
+            if (metadata.tag !== tag) {
+              core.setFailed(`${metadataName} tag mismatch: ${metadata.tag} != ${tag}`);
+              return;
+            }
+            if (metadata.version !== version) {
+              core.setFailed(`${metadataName} version mismatch: ${metadata.version} != ${version}`);
+              return;
+            }
+            const recordedSha = String(metadata.source_commit_sha || '').toLowerCase();
+            if (!/^[0-9a-f]{40}$/.test(recordedSha)) {
+              core.setFailed(`${metadataName} has invalid source_commit_sha: ${metadata.source_commit_sha}`);
+              return;
+            }
+
+            // Resolve the current tag ref to its underlying commit SHA (handle annotated tags).
+            const refRes = await github.rest.git.getRef({ owner, repo, ref: `tags/${tag}` });
+            const refObj = refRes.data.object;
+            let currentTagCommitSha = null;
+            if (refObj.type === 'commit') {
+              currentTagCommitSha = refObj.sha;
+            } else if (refObj.type === 'tag') {
+              const tagObjRes = await github.rest.git.getTag({ owner, repo, tag_sha: refObj.sha });
+              const tagObj = tagObjRes.data;
+              if (tagObj.object.type !== 'commit') {
+                core.setFailed(`Unsupported annotated tag target type: ${tagObj.object.type} (expected commit)`);
+                return;
+              }
+              currentTagCommitSha = tagObj.object.sha;
+            } else {
+              core.setFailed(`Unsupported tag ref object type: ${refObj.type}`);
+              return;
+            }
+            if (!currentTagCommitSha || !/^[0-9a-f]{40}$/i.test(currentTagCommitSha)) {
+              core.setFailed(`Resolved current tag commit SHA is invalid: ${currentTagCommitSha}`);
+              return;
+            }
+            currentTagCommitSha = currentTagCommitSha.toLowerCase();
+            if (currentTagCommitSha !== recordedSha) {
+              core.setFailed(`Tag/commit integrity mismatch for ${tag}: current tag commit is ${currentTagCommitSha}, but draft was built from ${recordedSha}. Refusing to publish.`);
+              return;
+            }
+            core.info(`Tag/commit integrity OK: ${tag} -> ${currentTagCommitSha}`);
+
             // Require all stable download aliases (exact filenames) before publishing.
-            // These are README/download links; missing aliases must block publication.
             const requiredStableAssets = [
               'PixelTasks-Windows-x64-setup.exe',
               'PixelTasks-Windows-x64.msi',
@@ -689,4 +895,12 @@ jobs:
             }
             core.info(`Stable download asset check OK (${requiredStableAssets.length}): ${requiredStableAssets.join(', ')}`);
 
-            await github.rest.repos.updateRelease({ owner, repo, release_id, draft: false, prerelease: false });
+            await github.rest.repos.updateRelease({
+              owner,
+              repo,
+              release_id: release.id,
+              tag_name: tag,
+              draft: false,
+              prerelease: false
+            });
+            core.info(`Published release ${tag} (id=${release.id})`);
