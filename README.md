@@ -69,15 +69,15 @@ These links use GitHub's permanent latest-release URL format (`/releases/latest/
 
 | Platform | Package | Download | Notes |
 | --- | --- | --- | --- |
-| **Windows** | EXE installer (NSIS, x64) | [Download EXE](https://github.com/Gorna3a/PixelTasks/releases/latest/download/PixelTasks-Windows-x64-setup.exe) | Recommended for most Windows users. |
-| **Windows** | MSI installer (x64) | [Download MSI](https://github.com/Gorna3a/PixelTasks/releases/latest/download/PixelTasks-Windows-x64.msi) | Alternative Windows installer. |
+| **Windows** | EXE installer (NSIS, x64) | [Download EXE](https://github.com/Gorna3a/PixelTasks/releases/latest/download/PixelTasks-Windows-x64-setup.exe) | Recommended NSIS installer for most Windows users. Also the Windows installer used by the desktop updater. |
+| **Windows** | MSI installer (x64) | [Download MSI](https://github.com/Gorna3a/PixelTasks/releases/latest/download/PixelTasks-Windows-x64.msi) | Alternative Windows installer (manual install). |
 | **Linux** | AppImage (amd64) | [Download AppImage](https://github.com/Gorna3a/PixelTasks/releases/latest/download/PixelTasks-Linux-amd64.AppImage) | Portable; make executable, then run. |
 | **Linux** | DEB package (amd64) | [Download DEB](https://github.com/Gorna3a/PixelTasks/releases/latest/download/PixelTasks-Linux-amd64.deb) | For Debian/Ubuntu-based distros. |
 | **Linux** | RPM package (x86_64) | [Download RPM](https://github.com/Gorna3a/PixelTasks/releases/latest/download/PixelTasks-Linux-x86_64.rpm) | For Fedora/RHEL/openSUSE-based distros. |
 | **Android** | APK (ARM64) | [Download APK](https://github.com/Gorna3a/PixelTasks/releases/latest/download/PixelTasks-Android-arm64.apk) | For supported Android devices (ARM64). You may need to allow installs from your browser/file manager. |
 
 **Installation notes**
-- **Windows:** Download and run the EXE (recommended) or MSI installer. SmartScreen may warn on unsigned/unfamiliar apps until trust is established.
+- **Windows:** Download and run the EXE (recommended NSIS installer for most users) or the MSI (alternative installer). The EXE is also the installer artifact used by PixelTasks desktop updates. SmartScreen may warn on unfamiliar apps until trust is established.
 - **Linux (AppImage):** After download, mark it executable (`chmod +x PixelTasks-Linux-amd64.AppImage`) and run it.
 - **Linux (DEB/RPM):** Install with your distro package manager.
 - **Android:** Install the APK and allow "Install unknown apps" for the source app if Android prompts you.

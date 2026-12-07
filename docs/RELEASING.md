@@ -1,4 +1,4 @@
-﻿# Releasing PixelTasks
+# Releasing PixelTasks
 
 This document describes the production release process for PixelTasks (Android + Windows + Linux).
 
@@ -100,7 +100,7 @@ Triggers:
 
 ### Manual validation run (`workflow_dispatch`)
 
-Use this to validate production signing/builds without creating a release.
+Use this for manual build/signing validation on a branch (no release publishing). It does **not** test the complete tag-release path.
 
 Steps:
 1. GitHub -> Actions -> **Release** workflow.
@@ -114,11 +114,13 @@ What it does:
 - Verifies APK signature with `apksigner`.
 - Builds Windows and Linux desktop bundles with Tauri signing.
 - Collects desktop bundles and updater `.sig` artifacts (Tauri v2 standard updater mode: signed installer artifacts).
-- Uploads downloadable workflow artifacts (no GitHub Release).
+- Uploads downloadable workflow artifacts for inspection (no GitHub Release).
 
-What it does **not** do:
-- No draft GitHub Release.
-- No release asset uploads.
+What it does **not** do (tag-only release jobs are gated by `push` on `refs/tags/v*`):
+- No draft GitHub Release creation.
+- No GitHub Release asset upload.
+- No `latest.json` generation/upload for a release.
+- No stable download alias generation/upload (`PixelTasks-Windows-x64-*`, `PixelTasks-Linux-*`, `PixelTasks-Android-arm64.apk`).
 - No publish.
 - No tag creation.
 

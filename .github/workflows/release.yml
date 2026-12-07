@@ -1,4 +1,4 @@
-﻿name: Release
+name: Release
 
 on:
   push:
@@ -671,5 +671,22 @@ jobs:
               const sigName = assetName + '.sig';
               if (!names.includes(sigName)) { core.setFailed(`Missing signature asset for ${key}: ${sigName}`); return; }
             }
+
+            // Require all stable download aliases (exact filenames) before publishing.
+            // These are README/download links; missing aliases must block publication.
+            const requiredStableAssets = [
+              'PixelTasks-Windows-x64-setup.exe',
+              'PixelTasks-Windows-x64.msi',
+              'PixelTasks-Linux-amd64.AppImage',
+              'PixelTasks-Linux-amd64.deb',
+              'PixelTasks-Linux-x86_64.rpm',
+              'PixelTasks-Android-arm64.apk'
+            ];
+            const missingStableAssets = requiredStableAssets.filter(name => !names.includes(name));
+            if (missingStableAssets.length) {
+              core.setFailed(`Missing required stable download asset(s): ${missingStableAssets.join(', ')}`);
+              return;
+            }
+            core.info(`Stable download asset check OK (${requiredStableAssets.length}): ${requiredStableAssets.join(', ')}`);
 
             await github.rest.repos.updateRelease({ owner, repo, release_id, draft: false, prerelease: false });
