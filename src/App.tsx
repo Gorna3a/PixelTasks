@@ -1,6 +1,8 @@
 import { AppShell } from "./components/layout/AppShell";
 import { useNavigation } from "./hooks/useNavigation";
 import { useReminderScheduler } from "./hooks/useReminderScheduler";
+import { AuthProvider } from "./hooks/useAuth";
+import { CloudSyncProvider } from "./hooks/useCloudSync";
 import { CalendarPage } from "./pages/CalendarPage";
 import { HomePage } from "./pages/HomePage";
 import { ProjectsPage } from "./pages/ProjectsPage";
@@ -31,9 +33,13 @@ function App() {
   }
 
   return (
-    <AppShell currentPage={activePage} onNavigate={navigate}>
-      {pageContent}
-    </AppShell>
+    <AuthProvider>
+      <CloudSyncProvider>
+        <AppShell currentPage={activePage} onNavigate={navigate}>
+          {pageContent}
+        </AppShell>
+      </CloudSyncProvider>
+    </AuthProvider>
   );
 }
 

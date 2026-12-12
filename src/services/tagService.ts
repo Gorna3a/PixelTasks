@@ -2,6 +2,8 @@ import { appStorage } from "./storage/index.ts";
 import type { Tag, Task } from "../types/index.ts";
 
 const TAG_STORAGE_KEY = "tags";
+
+export const TAGS_CHANGED_EVENT = "pixeltasks:tags-changed";
 const MAX_TAG_NAME_LENGTH = 32;
 
 function buildTagId(): string {
@@ -124,6 +126,9 @@ export async function loadTags(): Promise<Tag[]> {
 
 export async function persistTags(tags: Tag[]): Promise<void> {
   await appStorage.set<Tag[]>(TAG_STORAGE_KEY, tags);
+  if (typeof window !== "undefined" && typeof window.dispatchEvent === "function") {
+    window.dispatchEvent(new Event(TAGS_CHANGED_EVENT));
+  }
 }
 
 /** A task matches when it has at least one of the selected tag ids. */

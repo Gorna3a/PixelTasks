@@ -3,6 +3,8 @@ import type { Project, ProjectDraft } from "../types";
 
 const PROJECT_STORAGE_KEY = "projects";
 
+export const PROJECTS_CHANGED_EVENT = "pixeltasks:projects-changed";
+
 function buildProjectId(): string {
   if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
     return crypto.randomUUID();
@@ -43,6 +45,9 @@ export async function loadProjects(): Promise<Project[]> {
 
 export async function persistProjects(projects: Project[]): Promise<void> {
   await appStorage.set<Project[]>(PROJECT_STORAGE_KEY, projects);
+  if (typeof window !== "undefined" && typeof window.dispatchEvent === "function") {
+    window.dispatchEvent(new Event(PROJECTS_CHANGED_EVENT));
+  }
 }
 
 export function createProjectInList(projects: Project[], draft: ProjectDraft): Project[] {

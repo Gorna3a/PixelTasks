@@ -1,7 +1,9 @@
 import { Check, Database, Download, Laptop, RefreshCw, Smartphone } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Bell } from "lucide-react";
 import { useTheme } from "../hooks/useTheme";
+import { useAuth } from "../hooks/useAuth";
+import { useCloudSync } from "../hooks/useCloudSync";
 import { cn } from "../lib/cn";
 import { appStorage, getStorageDiagnostics } from "../services/storage";
 import type { StorageDiagnostics } from "../services/storage";
@@ -12,6 +14,10 @@ import {
   sendTestNotification,
   type NotificationPermissionState,
 } from "../services/notificationService";
+import { loadTasks, persistTasks, updateTaskInList, TASKS_CHANGED_EVENT } from "../services/taskService";
+import { loadReminderState } from "../services/reminderStateService";
+import { evaluateReminders } from "../services/reminderService";
+import type { Task } from "../types";
 import {
   ANDROID_RELEASE_CERT_SHA256,
   checkAndroidUpdate,
@@ -121,8 +127,19 @@ function notificationStatusLabel(status: NotificationPermissionState): string {
 
 export function SettingsPage() {
   const { theme, setTheme } = useTheme();
+  const { user, loading: authLoading, available: authAvailable, error: authError, clearError: clearAuthError, signInEmail, signUpEmail, signInGoogle, signInGithub, signOutUser } = useAuth();
+  const { enabled: syncEnabled, state: syncState, canUseSync, decisionReason, setEnabled: setSyncEnabled, runSyncNow, resolveDecision, resetSyncLink } = useCloudSync();
+  const [authMode, setAuthMode] = useState<"signin" | "signup">("signin");
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [displayName, setDisplayName] = useState("");
+  const [authBusy, setAuthBusy] = useState(false);
+  const [syncBusy, setSyncBusy] = useState(false);
+  const [reminderTasks, setReminderTasks] = useState<Task[]>([]);
+  const [reminderStateMap, setReminderStateMap] = useState<Record<string, { signature: string; notifiedAt: string }>>({});
+  const [reminderBusyId, setReminderBusyId] = useState<string | null>(null);
   const [storage, setStorage] = useState<StorageDiagnostics>(() => getStorageDiagnostics());
-  const [currentVersion, setCurrentVersion] = useState("0.1.2");
+  const [currentVersion, setCurrentVersion] = useState("0.2.0");
   const [platform, setPlatform] = useState<UpdatePlatform>("unknown");
   const [updateStatus, setUpdateStatus] = useState<UpdateStatus>("idle");
   const [updateMessage, setUpdateMessage] = useState<string | null>(null);
@@ -195,6 +212,54 @@ export function SettingsPage() {
     }
   }
 
+  useEffect(() => {
+    let cancelled = false;
+    const refresh = async () => {
+      const [tasks, state] = await Promise.all([loadTasks(), loadReminderState()]);
+      if (!cancelled) {
+        setReminderTasks(tasks);
+        setReminderStateMap(state as Record<string, { signature: string; notifiedAt: string }>);
+      }
+    };
+    void refresh();
+    const onChanged = () => { void refresh(); };
+    window.addEventListener(TASKS_CHANGED_EVENT, onChanged);
+    window.addEventListener("focus", onChanged);
+    return () => {
+      cancelled = true;
+      window.removeEventListener(TASKS_CHANGED_EVENT, onChanged);
+      window.removeEventListener("focus", onChanged);
+    };
+  }, []);
+
+  const reminderItems = useMemo(() => {
+    const now = new Date();
+    const evals = evaluateReminders(reminderTasks, reminderStateMap, now);
+    const byId = new Map(reminderTasks.map((t) => [t.id, t]));
+    return evals
+      .map((e) => ({ ...e, task: byId.get(e.task.id) ?? e.task }))
+      .filter((e) => e.task.reminder && !e.task.completed)
+      .sort((a, b) => a.reminderAt.getTime() - b.reminderAt.getTime());
+  }, [reminderTasks, reminderStateMap]);
+
+  type ReminderItem = (typeof reminderItems)[number];
+
+  const upcomingReminders = reminderItems.filter((e: ReminderItem) => e.status === "upcoming" || e.status === "due");
+  const completedReminders = reminderItems.filter((e: ReminderItem) => e.status === "notified");
+  const overdueReminders = reminderItems.filter((e: ReminderItem) => e.status === "stale");
+
+  async function handleDeleteReminder(task: Task) {
+    if (!window.confirm(`Remove reminder for "${task.title}"?`)) return;
+    setReminderBusyId(task.id);
+    try {
+      const all = await loadTasks();
+      const next = updateTaskInList(all, task.id, { reminder: null });
+      await persistTasks(next);
+    } finally {
+      setReminderBusyId(null);
+    }
+  }
+
   async function handleTestNotification() {
     const permission = await requestNotificationPermission();
     setNotificationPermission(permission);
@@ -204,6 +269,48 @@ export function SettingsPage() {
     }
     const sent = await sendTestNotification();
     setNotificationMessage(sent ? "Test notification sent." : "The notification could not be delivered.");
+  }
+
+  async function handleEmailAuth() {
+    if (authBusy) return;
+    setAuthBusy(true);
+    clearAuthError();
+    try {
+      if (authMode === "signup") {
+        await signUpEmail(email, password, displayName);
+      } else {
+        await signInEmail(email, password);
+      }
+      setPassword("");
+    } finally {
+      setAuthBusy(false);
+    }
+  }
+
+  async function handleSyncToggle() {
+    await setSyncEnabled(!syncEnabled);
+  }
+
+  async function handleResolveSync(choice: "merge" | "keep-local" | "keep-cloud") {
+    if (syncBusy) return;
+    const label =
+      choice === "keep-local"
+        ? "Keep local data and upload it to this account?"
+        : choice === "keep-cloud"
+          ? "Replace local data with this account's cloud data? Local data will not be deleted from cloud, but local-only items may be replaced."
+          : "Merge local and cloud data for this account?";
+    if (!window.confirm(label)) return;
+    setSyncBusy(true);
+    try {
+      await resolveDecision(choice);
+    } finally {
+      setSyncBusy(false);
+    }
+  }
+
+  async function handleResetSyncLink() {
+    if (!window.confirm("Disconnect sync link on this device? This will NOT delete local or cloud data. You can sign in and enable sync again.")) return;
+    await resetSyncLink();
   }
 
   async function handleCheckForUpdates() {
@@ -337,6 +444,93 @@ export function SettingsPage() {
       />
 
       <div className="grid gap-4 xl:grid-cols-[minmax(0,1.15fr)_minmax(300px,0.85fr)] xl:items-start">
+        <Panel className="overflow-hidden xl:col-span-2">
+          <SectionHeading kicker="Account" title="PixelCode account" action={<span className="pixel-status-led" aria-hidden="true" />} />
+          <div className="space-y-4 px-4 py-4">
+            {!authAvailable ? (
+              <p className="text-[10px] leading-relaxed text-muted">Firebase is not configured for this build. Local tasks still work normally.</p>
+            ) : authLoading ? (
+              <p className="text-[10px] leading-relaxed text-muted">Checking sign-in session...</p>
+            ) : user ? (
+              <div className="space-y-3">
+                <div className="flex flex-wrap items-start justify-between gap-3">
+                  <div className="min-w-0">
+                    <p className="font-display text-[9px] uppercase tracking-wider text-muted">Signed in</p>
+                    <p className="mt-1 break-all font-pixel text-[11px] uppercase tracking-[0.05em]">{user.displayName || user.email || user.uid}</p>
+                    <p className="mt-2 break-all text-[10px] leading-relaxed text-muted">{user.email || "No email"}</p>
+                    <p className="mt-1 break-all font-mono text-[9px] text-muted">UID: {user.uid}</p>
+                  </div>
+                  <Button variant="quiet" onClick={() => void signOutUser()}>Sign out</Button>
+                </div>
+
+                <div className="border-[2px] border-line bg-surface-2 p-3">
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <div>
+                      <p className="font-display text-[9px] uppercase tracking-wider text-muted">Synchronize my data</p>
+                      <p className="mt-1 text-[10px] leading-relaxed text-muted">When off, PixelTasks stays local-only. When on, tasks/projects/tags sync to your Firebase account.</p>
+                    </div>
+                    <Button variant={syncEnabled ? "primary" : "secondary"} onClick={() => void handleSyncToggle()} disabled={!canUseSync}>
+                      {syncEnabled ? "Sync on" : "Sync off"}
+                    </Button>
+                  </div>
+                  <div className="mt-3 flex flex-wrap items-center gap-2">
+                    <Button variant="quiet" onClick={() => void runSyncNow()} disabled={!syncEnabled || !canUseSync}>
+                      Sync now
+                    </Button>
+                    <Badge tone={syncState.status === "error" ? "orange" : syncState.status === "synced" ? "accent" : "surface"}>
+                      {syncState.status}
+                    </Badge>
+                    {syncState.lastSyncedAt ? <span className="text-[10px] text-muted">Last sync: {new Date(syncState.lastSyncedAt).toLocaleString()}</span> : null}
+                  </div>
+                  {syncState.status === "needs-decision" ? (
+                    <div className="mt-3 border-[2px] border-line bg-page p-3">
+                      <p className="font-display text-[8px] uppercase tracking-wider text-orange">Sync decision required</p>
+                      <p className="mt-2 text-[10px] leading-relaxed text-muted">
+                        {decisionReason === "account-switch"
+                          ? "A different account was used on this device before. Choose how to handle local data before syncing to avoid mixing accounts."
+                          : decisionReason === "local-has-data"
+                            ? "This account has no cloud data yet. Upload local data to the cloud?"
+                            : decisionReason === "cloud-has-data"
+                              ? "Cloud data exists for this account. Download it to this device?"
+                              : "Both local data and cloud data exist. Choose how to continue. Nothing is deleted silently."}
+                      </p>
+                      <div className="mt-3 flex flex-wrap gap-2">
+                        <Button variant="primary" onClick={() => void handleResolveSync("merge")} disabled={syncBusy}>Merge</Button>
+                        <Button variant="secondary" onClick={() => void handleResolveSync("keep-local")} disabled={syncBusy}>Keep local</Button>
+                        <Button variant="quiet" onClick={() => void handleResolveSync("keep-cloud")} disabled={syncBusy}>Keep cloud</Button>
+                      </div>
+                    </div>
+                  ) : null}
+                  {syncState.lastError ? <p className="mt-2 text-[10px] leading-relaxed text-orange">{syncState.lastError}</p> : null}
+                  {!syncEnabled ? <p className="mt-2 text-[10px] leading-relaxed text-muted">Cloud data is not deleted when sync is turned off.</p> : null}
+                  <div className="mt-2">
+                    <Button variant="quiet" onClick={() => void handleResetSyncLink()} disabled={syncBusy}>Reset sync link (this device)</Button>
+                  </div>
+                </div>
+              </div>
+            ) : (
+              <div className="space-y-3">
+                <p className="text-[10px] leading-relaxed text-muted">Sign in with the same PixelCode account. You can keep using PixelTasks locally without signing in.</p>
+                <div className="flex flex-wrap gap-2">
+                  <Button variant={authMode === "signin" ? "primary" : "quiet"} onClick={() => setAuthMode("signin")}>Sign in</Button>
+                  <Button variant={authMode === "signup" ? "primary" : "quiet"} onClick={() => setAuthMode("signup")}>Create account</Button>
+                </div>
+                {authMode === "signup" ? (
+                  <input value={displayName} onChange={(e) => setDisplayName(e.target.value)} placeholder="Display name" className="w-full border-[3px] border-line bg-page px-3 py-2 font-mono text-[11px]" />
+                ) : null}
+                <input value={email} onChange={(e) => setEmail(e.target.value)} placeholder="Email" type="email" className="w-full border-[3px] border-line bg-page px-3 py-2 font-mono text-[11px]" />
+                <input value={password} onChange={(e) => setPassword(e.target.value)} placeholder="Password" type="password" className="w-full border-[3px] border-line bg-page px-3 py-2 font-mono text-[11px]" />
+                <div className="flex flex-wrap gap-2">
+                  <Button variant="primary" onClick={() => void handleEmailAuth()} disabled={authBusy || !email || !password}>{authBusy ? "Please wait..." : authMode === "signup" ? "Create account" : "Sign in"}</Button>
+                  <Button variant="secondary" onClick={() => void signInGoogle()} disabled={authBusy}>Google</Button>
+                  <Button variant="secondary" onClick={() => void signInGithub()} disabled={authBusy}>GitHub</Button>
+                </div>
+                {authError ? <p className="text-[10px] leading-relaxed text-orange">{authError}</p> : null}
+                <p className="text-[10px] leading-relaxed text-muted">Google/GitHub sign-in uses the same Firebase providers as PixelCode. In installed Tauri runtimes, OAuth popup/redirect can be limited by webview/provider configuration; email/password is the reliable fallback. If OAuth fails, use email/password and configure a Tauri deep-link OAuth flow in Firebase Console.</p>
+              </div>
+            )}
+          </div>
+        </Panel>
         <Panel className="overflow-hidden">
           <SectionHeading kicker="Display" title="Appearance" />
           <div className="p-4 sm:p-5">
@@ -450,6 +644,54 @@ export function SettingsPage() {
           </Panel>
 
           <Panel className="overflow-hidden">
+            <SectionHeading kicker="Reminders" title="Reminder center" action={<span className="pixel-status-led" aria-hidden="true" />} />
+            <div className="space-y-3 px-4 py-4">
+              <p className="text-[10px] leading-relaxed text-muted">
+                Local reminder status for tasks with due dates. Background delivery is limited to when PixelTasks is running or reopened (missed reminders within 24 hours).
+              </p>
+              <div className="grid gap-3 md:grid-cols-3">
+                <div className="border-[2px] border-line bg-surface-2 p-2">
+                  <p className="font-display text-[8px] uppercase tracking-wider text-muted">Upcoming</p>
+                  <p className="mt-1 font-pixel text-[12px]">{upcomingReminders.length}</p>
+                </div>
+                <div className="border-[2px] border-line bg-surface-2 p-2">
+                  <p className="font-display text-[8px] uppercase tracking-wider text-muted">Overdue</p>
+                  <p className="mt-1 font-pixel text-[12px]">{overdueReminders.length}</p>
+                </div>
+                <div className="border-[2px] border-line bg-surface-2 p-2">
+                  <p className="font-display text-[8px] uppercase tracking-wider text-muted">Notified</p>
+                  <p className="mt-1 font-pixel text-[12px]">{completedReminders.length}</p>
+                </div>
+              </div>
+
+              {reminderItems.length === 0 ? (
+                <p className="border-[2px] border-line bg-surface-2 px-2 py-3 text-[10px] leading-relaxed text-muted">
+                  No active reminders. Add a reminder to a due-date task from the task editor.
+                </p>
+              ) : (
+                <div className="space-y-2">
+                  {reminderItems.slice(0, 12).map((item: ReminderItem) => (
+                    <div key={item.task.id} className="border-[2px] border-line bg-page p-2">
+                      <div className="flex flex-wrap items-start justify-between gap-2">
+                        <div className="min-w-0">
+                          <p className="break-words font-display text-[9px] uppercase tracking-wider">{item.task.title}</p>
+                          <p className="mt-1 text-[10px] text-muted">
+                            {item.reminderAt.toLocaleString()} {item.status === "stale" ? "? overdue (missed window)" : item.status === "notified" ? "? notified" : item.status === "due" ? "? due now" : "? upcoming"}
+                          </p>
+                        </div>
+                        <div className="flex flex-wrap gap-2">
+                          <Button variant="quiet" onClick={() => void handleDeleteReminder(item.task)} disabled={reminderBusyId === item.task.id}>Remove</Button>
+                        </div>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+              <p className="text-[10px] leading-relaxed text-muted">To edit reminder date/time, open the task in Tasks and adjust its reminder settings.</p>
+            </div>
+          </Panel>
+
+          <Panel className="overflow-hidden">
             <SectionHeading kicker="Software" title="Updates" action={<span className="pixel-status-led" aria-hidden="true" />} />
             <div className="space-y-3 px-4 py-4">
               <div className="flex flex-wrap items-start justify-between gap-3">
@@ -543,7 +785,7 @@ export function SettingsPage() {
               {platform === "android" ? (
                 <p className="text-[9px] leading-relaxed text-muted">
                   Android note: the downloaded APK is signed for {getExpectedAndroidPackage()}. Android may ask you to allow
-                  installs from this app. Signature continuity is required (release cert SHA-256: {ANDROID_RELEASE_CERT_SHA256.slice(0, 16)}…).
+                  installs from this app. Signature continuity is required (release cert SHA-256: {ANDROID_RELEASE_CERT_SHA256.slice(0, 16)}â€¦).
                 </p>
               ) : null}
             </div>
@@ -616,3 +858,4 @@ export function SettingsPage() {
     </div>
   );
 }
+
