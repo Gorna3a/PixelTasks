@@ -25,7 +25,7 @@ const TASK_SORTS: { id: TaskSort; label: string }[] = [
 ];
 
 export function TasksPage({ onNavigate }: TasksPageProps) {
-  const { tasks, status, error, saveError, createTask, updateTask, toggleTask, deleteTask } = useTasks();
+  const { tasks, status, error, saveError, createTask, updateTask, toggleTask, toggleSubtask, deleteTask } = useTasks();
   const { projects } = useProjects();
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState<TaskFilter>("all");
@@ -113,6 +113,7 @@ export function TasksPage({ onNavigate }: TasksPageProps) {
 
       {formOpen || editingTask ? (
         <TaskForm
+          key={editingTask?.id ?? "new-task"}
           task={editingTask}
           submitLabel={editingTask ? "Save task" : "Add task"}
           onSubmit={editingTask ? handleUpdate : handleCreate}
@@ -223,6 +224,7 @@ export function TasksPage({ onNavigate }: TasksPageProps) {
                     key={task.id}
                     task={task}
                     onToggleComplete={handleToggleComplete}
+                    onToggleSubtask={(taskId, subtaskId) => void toggleSubtask(taskId, subtaskId)}
                     onEdit={(taskToEdit) => {
                       setEditingTaskId(taskToEdit.id);
                       setFormOpen(true);

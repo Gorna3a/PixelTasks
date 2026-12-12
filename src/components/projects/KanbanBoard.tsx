@@ -1,9 +1,16 @@
 import type { DragEvent } from "react";
-import { PRIORITY_LABELS, formatDueLabel, taskPriorityTone } from "../../services/taskService";
+import {
+  PRIORITY_LABELS,
+  RECURRENCE_LABELS,
+  formatDueLabel,
+  subtaskProgress,
+  taskPriorityTone,
+} from "../../services/taskService";
 import { cn } from "../../lib/cn";
 import type { Task, TaskStatus } from "../../types";
 import { Badge } from "../ui/Badge";
 import { Panel } from "../ui/Panel";
+import { PixelProgress } from "../ui/PixelProgress";
 
 interface KanbanBoardProps {
   tasks: Task[];
@@ -56,48 +63,69 @@ export function KanbanBoard({ tasks, onMoveTask, onUnassignTask }: KanbanBoardPr
               onDrop={handleDrop(column.id)}
             >
               {columnTasks.length > 0 ? (
-                columnTasks.map((task) => (
-                  <div
-                    key={task.id}
-                    draggable
-                    onDragStart={handleDragStart(task.id)}
-                    className={cn(
-                      "border-[3px] border-line bg-page p-3",
-                      task.completed && "opacity-70",
-                    )}
-                  >
-                    <div className="flex items-start justify-between gap-2">
-                      <p className="font-display text-[11px] uppercase leading-tight">{task.title}</p>
-                      <Badge tone={taskPriorityTone(task.priority)}>{PRIORITY_LABELS[task.priority] ?? task.priority}</Badge>
-                    </div>
+                columnTasks.map((task) => {
+                  const checklist = subtaskProgress(task.subtasks);
 
-                    <div className="mt-2 flex flex-wrap items-center gap-2">
-                      <select
-                        aria-label={`Move ${task.title}`}
-                        value={task.status}
-                        onChange={(event) => onMoveTask(task.id, event.target.value as TaskStatus)}
-                        className="border-[3px] border-line bg-page px-2 py-1.5 font-mono text-[9px] uppercase tracking-[0.04em]"
-                      >
-                        <option value="todo">To Do</option>
-                        <option value="in_progress">In Progress</option>
-                        <option value="done">Done</option>
-                      </select>
-                      <span className="font-mono text-[9px] uppercase tracking-[0.04em] text-muted">
-                        Due {formatDueLabel(task)}
-                      </span>
-                    </div>
+                  return (
+                    <div
+                      key={task.id}
+                      draggable
+                      onDragStart={handleDragStart(task.id)}
+                      className={cn(
+                        "border-[3px] border-line bg-page p-3",
+                        task.completed && "opacity-70",
+                      )}
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <p className="font-display text-[11px] uppercase leading-tight">{task.title}</p>
+                        <div className="flex shrink-0 flex-wrap justify-end gap-1.5">
+                          <Badge tone={taskPriorityTone(task.priority)}>{PRIORITY_LABELS[task.priority] ?? task.priority}</Badge>
+                          {task.recurrence !== "none" ? <Badge tone="surface">{RECURRENCE_LABELS[task.recurrence]}</Badge> : null}
+                        </div>
+                      </div>
 
-                    {onUnassignTask ? (
-                      <button
-                        type="button"
-                        onClick={() => onUnassignTask(task.id)}
-                        className="mt-2 font-display text-[8px] uppercase tracking-[0.08em] text-muted underline decoration-2 underline-offset-2 hover:text-ink"
-                      >
-                        Remove from project
-                      </button>
-                    ) : null}
-                  </div>
-                ))
+                      {checklist.total > 0 ? (
+                        <div className="mt-2">
+                          <div className="flex items-center justify-between gap-2 font-mono text-[9px] uppercase tracking-[0.04em] text-muted">
+                            <span>Checklist</span>
+                            <span>{checklist.completed}/{checklist.total}</span>
+                          </div>
+                          <PixelProgress
+                            className="mt-1"
+                            value={checklist.percent}
+                            label={`Checklist progress for ${task.title}`}
+                          />
+                        </div>
+                      ) : null}
+
+                      <div className="mt-2 flex flex-wrap items-center gap-2">
+                        <select
+                          aria-label={`Move ${task.title}`}
+                          value={task.status}
+                          onChange={(event) => onMoveTask(task.id, event.target.value as TaskStatus)}
+                          className="border-[3px] border-line bg-page px-2 py-1.5 font-mono text-[9px] uppercase tracking-[0.04em]"
+                        >
+                          <option value="todo">To Do</option>
+                          <option value="in_progress">In Progress</option>
+                          <option value="done">Done</option>
+                        </select>
+                        <span className="font-mono text-[9px] uppercase tracking-[0.04em] text-muted">
+                          Due {formatDueLabel(task)}
+                        </span>
+                      </div>
+
+                      {onUnassignTask ? (
+                        <button
+                          type="button"
+                          onClick={() => onUnassignTask(task.id)}
+                          className="mt-2 font-display text-[8px] uppercase tracking-[0.08em] text-muted underline decoration-2 underline-offset-2 hover:text-ink"
+                        >
+                          Remove from project
+                        </button>
+                      ) : null}
+                    </div>
+                  );
+                })
               ) : (
                 <p className="px-2 py-6 text-center font-display text-[9px] uppercase tracking-[0.08em] text-muted">
                   No tasks // clear column

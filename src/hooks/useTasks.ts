@@ -6,9 +6,11 @@ import {
   loadTasks,
   moveTaskToStatusInList,
   persistTasks,
+  toggleSubtaskInList,
   toggleTaskInList,
   updateTaskInList,
 } from "../services/taskService";
+import type { TaskUpdate } from "../services/taskService";
 import type { Task, TaskDraft, TaskStatus } from "../types";
 
 type TaskStatusValue = TaskStatus;
@@ -64,10 +66,7 @@ export function useTasks() {
   );
 
   const updateTask = useCallback(
-    async (
-      id: string,
-      changes: Partial<Pick<TaskDraft, "title" | "description" | "priority" | "dueDate">>,
-    ) => {
+    async (id: string, changes: TaskUpdate) => {
       const next = updateTaskInList(tasksRef.current, id, changes);
       if (next === tasksRef.current) return null;
       await commitTasks(next);
@@ -82,6 +81,16 @@ export function useTasks() {
       if (next === tasksRef.current) return null;
       await commitTasks(next);
       return tasksRef.current.find((task) => task.id === id) ?? null;
+    },
+    [commitTasks],
+  );
+
+  const toggleSubtask = useCallback(
+    async (taskId: string, subtaskId: string) => {
+      const next = toggleSubtaskInList(tasksRef.current, taskId, subtaskId);
+      if (next === tasksRef.current) return null;
+      await commitTasks(next);
+      return tasksRef.current.find((task) => task.id === taskId) ?? null;
     },
     [commitTasks],
   );
@@ -122,6 +131,7 @@ export function useTasks() {
     createTask,
     updateTask,
     toggleTask,
+    toggleSubtask,
     moveTaskStatus,
     assignTaskToProject,
     deleteTask,

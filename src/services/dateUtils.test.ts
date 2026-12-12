@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   addDays,
+  addMonthsClamped,
   formatDateKey,
   getMonthGrid,
   getWeekDays,
@@ -30,6 +31,14 @@ test("addDays crosses month and year boundaries", () => {
   assert.equal(addDays("2026-12-31", 1), "2027-01-01");
   assert.equal(addDays("2026-03-01", -1), "2026-02-28");
   assert.equal(addDays("2024-03-01", -1), "2024-02-29");
+});
+
+test("addMonthsClamped keeps the day and clamps short months", () => {
+  assert.equal(addMonthsClamped("2026-01-31", 1), "2026-02-28");
+  assert.equal(addMonthsClamped("2024-01-31", 1), "2024-02-29");
+  assert.equal(addMonthsClamped("2026-12-31", 1), "2027-01-31");
+  assert.equal(addMonthsClamped("2026-03-31", 1), "2026-04-30");
+  assert.equal(addMonthsClamped("2026-12-15", 2), "2027-02-15");
 });
 
 test("week helpers return stable Sunday-start weeks", () => {

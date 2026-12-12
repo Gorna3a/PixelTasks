@@ -5,10 +5,12 @@ export type {
   TaskDraft,
   TaskFilter,
   TaskProgress,
+  TaskRecurrence,
   TaskSort,
   TaskStat,
   TaskPreview,
   TaskPriority,
   TaskStatus,
+  Subtask,
 } from "./task";
 export type { Theme } from "./theme";

@@ -1,7 +1,34 @@
 import { appStorage } from "./storage/index.ts";
-import type { Task, TaskDraft, TaskFilter, TaskSort, TaskStat, TaskStatus } from "../types/index.ts";
+import { addDays, addMonthsClamped, isDateKey, toDateKey } from "./dateUtils.ts";
+import type {
+  Subtask,
+  Task,
+  TaskDraft,
+  TaskFilter,
+  TaskRecurrence,
+  TaskSort,
+  TaskStat,
+  TaskStatus,
+} from "../types/index.ts";
 
 const TASK_STORAGE_KEY = "tasks";
+
+export type TaskUpdate = Partial<
+  Pick<TaskDraft, "title" | "description" | "priority" | "dueDate" | "subtasks" | "recurrence">
+>;
+
+export const RECURRENCE_LABELS: Record<TaskRecurrence, string> = {
+  none: "Once",
+  daily: "Daily",
+  weekly: "Weekly",
+  monthly: "Monthly",
+};
+
+const VALID_RECURRENCES: TaskRecurrence[] = ["none", "daily", "weekly", "monthly"];
+
+export function isTaskRecurrence(value: unknown): value is TaskRecurrence {
+  return typeof value === "string" && (VALID_RECURRENCES as string[]).includes(value);
+}
 
 export const PRIORITY_ORDER: Record<string, number> = {
   high: 0,
@@ -29,6 +56,65 @@ function buildTaskId(): string {
   return `task-${Date.now()}-${Math.random().toString(36).slice(2, 9)}`;
 }
 
+function buildSubtaskId(): string {
+  if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
+    return crypto.randomUUID();
+  }
+
+  return `subtask-${Date.now()}-${Math.random().toString(36).slice(2, 9)}`;
+}
+
+export function buildSubtask(title: string): Subtask {
+  return {
+    id: buildSubtaskId(),
+    title: title.trim(),
+    completed: false,
+  };
+}
+
+export function normalizeSubtasks(input: unknown): Subtask[] {
+  if (!Array.isArray(input)) {
+    return [];
+  }
+
+  const subtasks: Subtask[] = [];
+  const seenIds = new Set<string>();
+
+  for (const entry of input) {
+    if (!entry || typeof entry !== "object") continue;
+
+    const record = entry as Partial<Subtask>;
+    if (typeof record.id !== "string" || typeof record.title !== "string") continue;
+
+    const title = record.title.trim();
+    if (title.length === 0 || seenIds.has(record.id)) continue;
+
+    seenIds.add(record.id);
+    subtasks.push({
+      id: record.id,
+      title,
+      completed: record.completed === true,
+    });
+  }
+
+  return subtasks;
+}
+
+export function subtaskProgress(subtasks: Subtask[]): {
+  completed: number;
+  total: number;
+  percent: number;
+} {
+  const total = subtasks.length;
+  const completed = subtasks.filter((subtask) => subtask.completed).length;
+
+  return {
+    completed,
+    total,
+    percent: total > 0 ? Math.round((completed / total) * 100) : 0,
+  };
+}
+
 export function buildTask(draft: TaskDraft): Task {
   const now = new Date().toISOString();
 
@@ -43,6 +129,9 @@ export function buildTask(draft: TaskDraft): Task {
     dueDate: draft.dueDate,
     projectId: draft.projectId ?? null,
     status: "todo",
+    subtasks: normalizeSubtasks(draft.subtasks),
+    recurrence: isTaskRecurrence(draft.recurrence) ? draft.recurrence : "none",
+    recurrenceSourceId: null,
   };
 }
 
@@ -85,6 +174,10 @@ export function normalizeStoredTasks(stored: unknown): Task[] {
       dueDate: typeof record.dueDate === "string" ? record.dueDate : null,
       projectId: typeof record.projectId === "string" ? record.projectId : null,
       status,
+      subtasks: normalizeSubtasks(record.subtasks),
+      recurrence: isTaskRecurrence(record.recurrence) ? record.recurrence : "none",
+      recurrenceSourceId:
+        typeof record.recurrenceSourceId === "string" ? record.recurrenceSourceId : null,
     });
   }
 
@@ -105,11 +198,7 @@ export function createTaskInList(tasks: Task[], draft: TaskDraft): Task[] {
   return [task, ...tasks];
 }
 
-export function updateTaskInList(
-  tasks: Task[],
-  id: string,
-  changes: Partial<Pick<TaskDraft, "title" | "description" | "priority" | "dueDate">>,
-): Task[] {
+export function updateTaskInList(tasks: Task[], id: string, changes: TaskUpdate): Task[] {
   const now = new Date().toISOString();
 
   return tasks.map((task) =>
@@ -125,6 +214,8 @@ export function updateTaskInList(
               : task.description,
           priority: changes.priority ?? task.priority,
           dueDate: changes.dueDate !== undefined ? changes.dueDate : task.dueDate,
+          subtasks: changes.subtasks !== undefined ? normalizeSubtasks(changes.subtasks) : task.subtasks,
+          recurrence: isTaskRecurrence(changes.recurrence) ? changes.recurrence : task.recurrence,
           completed: task.completed,
           createdAt: task.createdAt,
           updatedAt: now,
@@ -133,30 +224,126 @@ export function updateTaskInList(
   );
 }
 
-export function toggleTaskInList(tasks: Task[], id: string): Task[] {
-  const now = new Date().toISOString();
+/**
+ * Computes the due date key for the next occurrence.
+ * A missing/invalid due date falls back to `fallbackDateKey` (the completion day).
+ */
+export function nextRecurrenceDateKey(
+  dueDate: string | null,
+  recurrence: TaskRecurrence,
+  fallbackDateKey: string,
+): string | null {
+  if (recurrence === "none") return null;
 
-  return tasks.map((task) => {
-    if (task.id !== id) {
-      return task;
-    }
+  const baseDateKey = isDateKey(dueDate) ? dueDate : fallbackDateKey;
 
-    if (task.status === "done") {
-      return { ...task, status: "in_progress" as TaskStatus, completed: false, updatedAt: now };
-    }
-
-    return { ...task, status: "done" as TaskStatus, completed: true, updatedAt: now };
-  });
+  if (recurrence === "daily") return addDays(baseDateKey, 1);
+  if (recurrence === "weekly") return addDays(baseDateKey, 7);
+  return addMonthsClamped(baseDateKey, 1);
 }
 
-export function moveTaskToStatusInList(tasks: Task[], id: string, status: TaskStatus): Task[] {
-  const now = new Date().toISOString();
+function cloneSubtasksForOccurrence(subtasks: Subtask[]): Subtask[] {
+  return subtasks.map((subtask) => ({
+    id: buildSubtaskId(),
+    title: subtask.title,
+    completed: false,
+  }));
+}
 
-  return tasks.map((task) =>
-    task.id === id
-      ? { ...task, status, completed: status === "done", updatedAt: now }
-      : task,
+function buildNextOccurrence(task: Task, now: Date): Task {
+  const dueDate = nextRecurrenceDateKey(task.dueDate, task.recurrence, toDateKey(now));
+
+  return {
+    ...task,
+    id: buildTaskId(),
+    completed: false,
+    status: "todo",
+    createdAt: now.toISOString(),
+    updatedAt: now.toISOString(),
+    dueDate,
+    subtasks: cloneSubtasksForOccurrence(task.subtasks),
+    recurrenceSourceId: task.id,
+  };
+}
+
+function completeTaskInList(tasks: Task[], task: Task, now: Date): Task[] {
+  const completedTask: Task = {
+    ...task,
+    status: "done",
+    completed: true,
+    updatedAt: now.toISOString(),
+  };
+  const updated = tasks.map((candidate) => (candidate.id === task.id ? completedTask : candidate));
+
+  if (completedTask.recurrence === "none") {
+    return updated;
+  }
+
+  // One completed occurrence may only ever create a single follow-up task.
+  if (tasks.some((candidate) => candidate.recurrenceSourceId === completedTask.id)) {
+    return updated;
+  }
+
+  return [buildNextOccurrence(completedTask, now), ...updated];
+}
+
+export function toggleTaskInList(tasks: Task[], id: string, now = new Date()): Task[] {
+  const task = tasks.find((candidate) => candidate.id === id);
+  if (!task) return tasks;
+
+  if (task.status === "done") {
+    return tasks.map((candidate) =>
+      candidate.id === id
+        ? {
+            ...candidate,
+            status: "in_progress" as TaskStatus,
+            completed: false,
+            updatedAt: now.toISOString(),
+          }
+        : candidate,
+    );
+  }
+
+  return completeTaskInList(tasks, task, now);
+}
+
+export function moveTaskToStatusInList(
+  tasks: Task[],
+  id: string,
+  status: TaskStatus,
+  now = new Date(),
+): Task[] {
+  const task = tasks.find((candidate) => candidate.id === id);
+  if (!task) return tasks;
+
+  if (status === "done" && task.status !== "done") {
+    return completeTaskInList(tasks, task, now);
+  }
+
+  return tasks.map((candidate) =>
+    candidate.id === id
+      ? { ...candidate, status, completed: status === "done", updatedAt: now.toISOString() }
+      : candidate,
   );
+}
+
+export function toggleSubtaskInList(
+  tasks: Task[],
+  taskId: string,
+  subtaskId: string,
+  now = new Date(),
+): Task[] {
+  return tasks.map((task) => {
+    if (task.id !== taskId) return task;
+
+    return {
+      ...task,
+      subtasks: task.subtasks.map((subtask) =>
+        subtask.id === subtaskId ? { ...subtask, completed: !subtask.completed } : subtask,
+      ),
+      updatedAt: now.toISOString(),
+    };
+  });
 }
 
 export function assignTaskToProjectInList(
@@ -178,7 +365,9 @@ export function clearProjectIdFromTasks(tasks: Task[], projectId: string): Task[
 }
 
 export function deleteTaskFromList(tasks: Task[], id: string): Task[] {
-  return tasks.filter((task) => task.id !== id);
+  return tasks
+    .filter((task) => task.id !== id)
+    .map((task) => (task.recurrenceSourceId === id ? { ...task, recurrenceSourceId: null } : task));
 }
 
 export function taskStats(tasks: Task[]): TaskStat[] {
@@ -228,7 +417,9 @@ export function filterTasks(tasks: Task[], filter: TaskFilter, query: string): T
       return true;
     }
 
-    const haystack = `${task.title}\n${task.description ?? ""}`.toLowerCase();
+    const haystack = `${task.title}\n${task.description ?? ""}\n${task.subtasks
+      .map((subtask) => subtask.title)
+      .join("\n")}`.toLowerCase();
     return haystack.includes(normalizedQuery);
   });
 }

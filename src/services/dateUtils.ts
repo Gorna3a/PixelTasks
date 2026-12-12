@@ -57,6 +57,21 @@ export function addDays(dateKey: string, delta: number): string {
   return toDateKey(date);
 }
 
+/**
+ * Adds calendar months while keeping the original day-of-month when possible.
+ * Months that are too short clamp to their last valid day, e.g. Jan 31 -> Feb 28/29.
+ */
+export function addMonthsClamped(dateKey: string, delta: number): string {
+  const date = parseDateKey(dateKey);
+  if (!date) return dateKey;
+
+  const target = new Date(date.getFullYear(), date.getMonth() + delta, 1);
+  const lastDay = new Date(target.getFullYear(), target.getMonth() + 1, 0).getDate();
+  return toDateKey(
+    new Date(target.getFullYear(), target.getMonth(), Math.min(date.getDate(), lastDay)),
+  );
+}
+
 export function startOfWeek(dateKey: string): string {
   const date = parseDateKey(dateKey) ?? new Date();
   const day = date.getDay(); // 0 Sun

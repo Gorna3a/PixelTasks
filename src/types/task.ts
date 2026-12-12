@@ -8,6 +8,14 @@ export type TaskFilter = "all" | "active" | "completed";
 
 export type TaskSort = "created" | "due" | "priority";
 
+export type TaskRecurrence = "none" | "daily" | "weekly" | "monthly";
+
+export interface Subtask {
+  id: string;
+  title: string;
+  completed: boolean;
+}
+
 export interface TaskPreview {
   id: string;
   title: string;
@@ -37,6 +45,9 @@ export interface Task {
   dueDate: string | null;
   projectId?: string | null;
   status: TaskStatus;
+  subtasks: Subtask[];
+  recurrence: TaskRecurrence;
+  recurrenceSourceId: string | null;
 }
 
 export interface TaskDraft {
@@ -45,4 +56,6 @@ export interface TaskDraft {
   priority: TaskPriority;
   dueDate: string | null;
   projectId?: string | null;
+  subtasks?: Subtask[];
+  recurrence?: TaskRecurrence;
 }

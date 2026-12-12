@@ -1,5 +1,11 @@
 import { ArrowUpRight, CalendarDays } from "lucide-react";
-import { formatDueLabel, PRIORITY_LABELS, taskPriorityTone } from "../../services/taskService";
+import {
+  RECURRENCE_LABELS,
+  formatDueLabel,
+  PRIORITY_LABELS,
+  subtaskProgress,
+  taskPriorityTone,
+} from "../../services/taskService";
 import { overdueTasks, tasksForDate, upcomingTasks } from "../../services/calendarService";
 import { todayKey } from "../../services/dateUtils";
 import type { Project, Task } from "../../types";
@@ -41,19 +47,25 @@ export function UpcomingSchedulePanel({ tasks, projects, onOpenCalendar }: Upcom
 
       {items.length > 0 ? (
         <ul>
-          {items.map(({ task, label }) => (
-            <li key={`${label}-${task.id}`} className="border-t-[3px] border-line first:border-t-0">
-              <div className="flex items-start justify-between gap-3 px-4 py-3 sm:px-5">
-                <div className="min-w-0">
-                  <p className="truncate font-display text-[11px] uppercase leading-tight">{task.title}</p>
-                  <p className="mt-1 font-mono text-[9px] uppercase tracking-[0.04em] text-muted">
-                    {label} // {formatDueLabel(task)} // {task.projectId ? projectNameById.get(task.projectId) ?? "Project" : "Standalone"}
-                  </p>
+          {items.map(({ task, label }) => {
+            const checklist = subtaskProgress(task.subtasks);
+
+            return (
+              <li key={`${label}-${task.id}`} className="border-t-[3px] border-line first:border-t-0">
+                <div className="flex items-start justify-between gap-3 px-4 py-3 sm:px-5">
+                  <div className="min-w-0">
+                    <p className="truncate font-display text-[11px] uppercase leading-tight">{task.title}</p>
+                    <p className="mt-1 font-mono text-[9px] uppercase tracking-[0.04em] text-muted">
+                      {label} // {formatDueLabel(task)} // {task.projectId ? projectNameById.get(task.projectId) ?? "Project" : "Standalone"}
+                      {checklist.total > 0 ? ` // Checklist ${checklist.completed}/${checklist.total}` : ""}
+                      {task.recurrence !== "none" ? ` // ${RECURRENCE_LABELS[task.recurrence]}` : ""}
+                    </p>
+                  </div>
+                  <Badge tone={taskPriorityTone(task.priority)}>{PRIORITY_LABELS[task.priority]}</Badge>
                 </div>
-                <Badge tone={taskPriorityTone(task.priority)}>{PRIORITY_LABELS[task.priority]}</Badge>
-              </div>
-            </li>
-          ))}
+              </li>
+            );
+          })}
         </ul>
       ) : (
         <div className="px-4 py-8 text-center sm:px-5">

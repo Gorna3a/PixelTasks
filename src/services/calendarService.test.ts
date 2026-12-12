@@ -15,6 +15,9 @@ function task(overrides: Partial<Task>): Task {
     dueDate: overrides.dueDate ?? "2026-12-05",
     projectId: overrides.projectId ?? null,
     status: overrides.completed ? "done" : "todo",
+    subtasks: [],
+    recurrence: "none",
+    recurrenceSourceId: null,
     ...overrides,
   };
 }

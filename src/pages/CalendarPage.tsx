@@ -5,6 +5,7 @@ import { Badge } from "../components/ui/Badge";
 import { Button } from "../components/ui/Button";
 import { PageHeader } from "../components/ui/PageHeader";
 import { Panel } from "../components/ui/Panel";
+import { PixelProgress } from "../components/ui/PixelProgress";
 import { useProjects } from "../hooks/useProjects";
 import { useTasks } from "../hooks/useTasks";
 import { filterCalendarTasks, overdueTasks, tasksForDate, upcomingTasks } from "../services/calendarService";
@@ -19,7 +20,13 @@ import {
   todayKey,
   toDateKey,
 } from "../services/dateUtils";
-import { formatDueLabel, PRIORITY_LABELS, taskPriorityTone } from "../services/taskService";
+import {
+  RECURRENCE_LABELS,
+  formatDueLabel,
+  PRIORITY_LABELS,
+  subtaskProgress,
+  taskPriorityTone,
+} from "../services/taskService";
 import { cn } from "../lib/cn";
 import type { Task, TaskDraft } from "../types";
 import type { CalendarFilters, CalendarStatusFilter, CalendarView } from "../types/calendar";
@@ -117,6 +124,7 @@ export function CalendarPage({ navigateToProject }: CalendarPageProps) {
 
   const renderTaskRow = (task: Task) => {
     const projectName = task.projectId ? projectNameById.get(task.projectId) ?? "Project" : "Standalone";
+    const checklist = subtaskProgress(task.subtasks);
     return (
       <article key={task.id} className={cn("border-[3px] border-line bg-page p-3", task.completed && "opacity-75")}>
         <div className="flex flex-wrap items-start justify-between gap-2">
@@ -130,11 +138,26 @@ export function CalendarPage({ navigateToProject }: CalendarPageProps) {
           </div>
           <div className="flex flex-wrap gap-2">
             <Badge tone={taskPriorityTone(task.priority)}>{PRIORITY_LABELS[task.priority]}</Badge>
+            {task.recurrence !== "none" ? <Badge tone="surface">{RECURRENCE_LABELS[task.recurrence]}</Badge> : null}
             {task.completed ? <Badge tone="accent">Done</Badge> : null}
           </div>
         </div>
 
         {task.description ? <p className="mt-2 text-[11px] leading-relaxed text-muted">{task.description}</p> : null}
+
+        {checklist.total > 0 ? (
+          <div className="mt-2">
+            <div className="flex items-center justify-between gap-2 font-mono text-[9px] uppercase tracking-[0.04em] text-muted">
+              <span>Checklist</span>
+              <span>{checklist.completed}/{checklist.total} // {checklist.percent}%</span>
+            </div>
+            <PixelProgress
+              className="mt-1"
+              value={checklist.percent}
+              label={`Checklist progress for ${task.title}`}
+            />
+          </div>
+        ) : null}
 
         <div className="mt-3 flex flex-wrap gap-2">
           <Button variant="quiet" onClick={() => void toggleTask(task.id)}>
@@ -397,6 +420,7 @@ export function CalendarPage({ navigateToProject }: CalendarPageProps) {
 
       {formOpen || editingTask ? (
         <TaskForm
+          key={editingTask?.id ?? "new-task"}
           task={editingTask}
           submitLabel={editingTask ? "Save task" : "Add task"}
           initialDueDate={selectedDate}
