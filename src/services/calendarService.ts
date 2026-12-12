@@ -1,6 +1,7 @@
 import type { Task } from "../types/index.ts";
 import type { CalendarFilters } from "../types/calendar.ts";
 import { compareDateKeys, isDateKey, isPastDateKey, isWithinNextDays, todayKey } from "./dateUtils.ts";
+import { taskMatchesTags } from "./tagService.ts";
 
 export function taskDateKey(task: Task): string | null {
   return isDateKey(task.dueDate) ? task.dueDate : null;
@@ -13,6 +14,9 @@ export function filterCalendarTasks(tasks: Task[], filters: CalendarFilters): Ta
     if (filters.priority !== "all" && task.priority !== filters.priority) return false;
     if (filters.projectId === "standalone" && task.projectId != null) return false;
     if (filters.projectId !== "all" && filters.projectId !== "standalone" && task.projectId !== filters.projectId) {
+      return false;
+    }
+    if (!taskMatchesTags(task, filters.tagIds)) {
       return false;
     }
     return true;

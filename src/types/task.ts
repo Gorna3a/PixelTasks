@@ -10,6 +10,13 @@ export type TaskSort = "created" | "due" | "priority";
 
 export type TaskRecurrence = "none" | "daily" | "weekly" | "monthly";
 
+export interface TaskReminder {
+  /** Local wall-clock time in HH:mm. */
+  time: string;
+  /** Whole days before the due date. 0 means the due date itself. */
+  daysBefore: number;
+}
+
 export interface Subtask {
   id: string;
   title: string;
@@ -49,6 +56,8 @@ export interface Task {
   recurrence: TaskRecurrence;
   recurrenceAnchorDay: number | null;
   recurrenceSourceId: string | null;
+  tagIds: string[];
+  reminder: TaskReminder | null;
 }
 
 export interface TaskDraft {
@@ -59,4 +68,6 @@ export interface TaskDraft {
   projectId?: string | null;
   subtasks?: Subtask[];
   recurrence?: TaskRecurrence;
+  tagIds?: string[];
+  reminder?: TaskReminder | null;
 }

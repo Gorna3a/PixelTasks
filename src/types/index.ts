@@ -1,5 +1,6 @@
 export type { PageId } from "./navigation";
 export type { Project, ProjectDraft, ProjectPreview } from "./project";
+export type { Tag, TagDraft } from "./tag";
 export type {
   Task,
   TaskDraft,
@@ -11,6 +12,7 @@ export type {
   TaskPreview,
   TaskPriority,
   TaskStatus,
+  TaskReminder,
   Subtask,
 } from "./task";
 export type { Theme } from "./theme";

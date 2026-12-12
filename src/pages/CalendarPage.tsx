@@ -1,12 +1,15 @@
 import { useMemo, useState } from "react";
-import { CalendarDays, ChevronLeft, ChevronRight, Plus } from "lucide-react";
+import { Bell, CalendarDays, ChevronLeft, ChevronRight, Plus } from "lucide-react";
 import { TaskForm } from "../components/tasks/TaskForm";
+import { TagFilter } from "../components/tags/TagFilter";
+import { TaskTagList } from "../components/tags/TaskTagList";
 import { Badge } from "../components/ui/Badge";
 import { Button } from "../components/ui/Button";
 import { PageHeader } from "../components/ui/PageHeader";
 import { Panel } from "../components/ui/Panel";
 import { PixelProgress } from "../components/ui/PixelProgress";
 import { useProjects } from "../hooks/useProjects";
+import { useTags } from "../hooks/useTags";
 import { useTasks } from "../hooks/useTasks";
 import { filterCalendarTasks, overdueTasks, tasksForDate, upcomingTasks } from "../services/calendarService";
 import {
@@ -20,6 +23,7 @@ import {
   todayKey,
   toDateKey,
 } from "../services/dateUtils";
+import { formatReminderLabel } from "../services/reminderService";
 import {
   RECURRENCE_LABELS,
   formatDueLabel,
@@ -52,13 +56,14 @@ const STATUS_OPTIONS: { id: CalendarStatusFilter; label: string }[] = [
 export function CalendarPage({ navigateToProject }: CalendarPageProps) {
   const { tasks, createTask, updateTask, toggleTask } = useTasks();
   const { projects } = useProjects();
+  const { tags } = useTags();
 
   const today = todayKey();
   const todayDate = new Date();
   const [view, setView] = useState<CalendarView>("month");
   const [selectedDate, setSelectedDate] = useState<string>(today);
   const [monthCursor, setMonthCursor] = useState({ year: todayDate.getFullYear(), monthIndex: todayDate.getMonth() });
-  const [filters, setFilters] = useState<CalendarFilters>({ status: "all", priority: "all", projectId: "all" });
+  const [filters, setFilters] = useState<CalendarFilters>({ status: "all", priority: "all", projectId: "all", tagIds: [] });
   const [editingTaskId, setEditingTaskId] = useState<string | null>(null);
   const [formOpen, setFormOpen] = useState(false);
 
@@ -134,6 +139,12 @@ export function CalendarPage({ navigateToProject }: CalendarPageProps) {
             </h4>
             <p className="mt-1 font-mono text-[9px] uppercase tracking-[0.04em] text-muted">
               {projectName} // {formatDueLabel(task)}
+              {task.reminder ? (
+                <span className="ml-2 inline-flex items-center gap-1">
+                  <Bell size={9} aria-hidden="true" />
+                  {formatReminderLabel(task.reminder)}
+                </span>
+              ) : null}
             </p>
           </div>
           <div className="flex flex-wrap gap-2">
@@ -144,6 +155,8 @@ export function CalendarPage({ navigateToProject }: CalendarPageProps) {
         </div>
 
         {task.description ? <p className="mt-2 text-[11px] leading-relaxed text-muted">{task.description}</p> : null}
+
+        <TaskTagList tagIds={task.tagIds} tags={tags} className="mt-2" />
 
         {checklist.total > 0 ? (
           <div className="mt-2">
@@ -275,6 +288,12 @@ export function CalendarPage({ navigateToProject }: CalendarPageProps) {
               </select>
             </label>
           </div>
+
+          <TagFilter
+            tags={tags}
+            selectedTagIds={filters.tagIds}
+            onChange={(tagIds) => setFilters((current) => ({ ...current, tagIds }))}
+          />
 
           {view !== "day" ? (
             <div className="overflow-x-auto">
@@ -424,6 +443,7 @@ export function CalendarPage({ navigateToProject }: CalendarPageProps) {
           task={editingTask}
           submitLabel={editingTask ? "Save task" : "Add task"}
           initialDueDate={selectedDate}
+          availableTags={tags}
           onSubmit={handleSubmit}
           onCancel={() => {
             setFormOpen(false);

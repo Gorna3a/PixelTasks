@@ -1,19 +1,20 @@
 {
   "name": "pixeltasks",
   "private": true,
-  "version": "0.1.1",
+  "version": "0.1.2",
   "type": "module",
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
     "typecheck": "tsc --noEmit",
-    "test": "node --experimental-strip-types --test src/services/dateUtils.test.ts src/services/taskService.test.ts src/services/calendarService.test.ts",
+    "test": "node --experimental-strip-types --test src/services/dateUtils.test.ts src/services/taskService.test.ts src/services/calendarService.test.ts src/services/tagService.test.ts src/services/reminderService.test.ts",
     "version:check": "node scripts/check-version.mjs",
     "preview": "vite preview",
     "tauri": "tauri"
   },
   "dependencies": {
     "@tauri-apps/api": "^2",
+    "@tauri-apps/plugin-notification": "^2.8.1",
     "@tauri-apps/plugin-opener": "^2",
     "@tauri-apps/plugin-process": "^2",
     "@tauri-apps/plugin-store": "^2.5.1",

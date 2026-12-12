@@ -19,6 +19,8 @@ function task(overrides: Partial<Task>): Task {
     recurrence: "none",
     recurrenceAnchorDay: null,
     recurrenceSourceId: null,
+    tagIds: overrides.tagIds ?? [],
+    reminder: overrides.reminder ?? null,
     ...overrides,
   };
 }
@@ -30,10 +32,20 @@ test("filterCalendarTasks applies status, priority and project filters", () => {
     task({ id: "3", priority: "medium", projectId: "p2" }),
   ];
 
-  assert.deepEqual(filterCalendarTasks(tasks, { status: "active", priority: "all", projectId: "all" }).map((t) => t.id), ["1", "3"]);
-  assert.deepEqual(filterCalendarTasks(tasks, { status: "all", priority: "high", projectId: "all" }).map((t) => t.id), ["1"]);
-  assert.deepEqual(filterCalendarTasks(tasks, { status: "all", priority: "all", projectId: "standalone" }).map((t) => t.id), ["2"]);
-  assert.deepEqual(filterCalendarTasks(tasks, { status: "all", priority: "all", projectId: "p2" }).map((t) => t.id), ["3"]);
+  assert.deepEqual(filterCalendarTasks(tasks, { status: "active", priority: "all", projectId: "all", tagIds: [] }).map((t) => t.id), ["1", "3"]);
+  assert.deepEqual(filterCalendarTasks(tasks, { status: "all", priority: "high", projectId: "all", tagIds: [] }).map((t) => t.id), ["1"]);
+  assert.deepEqual(filterCalendarTasks(tasks, { status: "all", priority: "all", projectId: "standalone", tagIds: [] }).map((t) => t.id), ["2"]);
+  assert.deepEqual(filterCalendarTasks(tasks, { status: "all", priority: "all", projectId: "p2", tagIds: [] }).map((t) => t.id), ["3"]);
+});
+
+test("filterCalendarTasks filters by selected tags", () => {
+  const tasks = [
+    task({ id: "1", tagIds: ["work"] }),
+    task({ id: "2", tagIds: ["home"] }),
+    task({ id: "3", tagIds: ["work", "home"] }),
+  ];
+  assert.deepEqual(filterCalendarTasks(tasks, { status: "all", priority: "all", projectId: "all", tagIds: ["work"] }).map((t) => t.id), ["1", "3"]);
+  assert.deepEqual(filterCalendarTasks(tasks, { status: "all", priority: "all", projectId: "all", tagIds: ["work", "home"] }).map((t) => t.id), ["1", "2", "3"]);
 });
 
 test("tasksForDate and groupTasksByDate use dueDate keys", () => {

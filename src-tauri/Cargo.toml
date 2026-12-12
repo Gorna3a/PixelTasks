@@ -1,6 +1,6 @@
 [package]
 name = "pixel_tasks"
-version = "0.1.1"
+version = "0.1.2"
 description = "PixelTasks - a local-first pixel-art task station"
 authors = ["PixelCode"]
 edition = "2024"
@@ -23,6 +23,7 @@ tauri-plugin-store = "2"
 tauri-plugin-process = "2"
 tauri-plugin-upload = "2"
 tauri-plugin-opener = "2"
+tauri-plugin-notification = "2"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 

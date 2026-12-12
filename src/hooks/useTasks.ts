@@ -6,6 +6,7 @@ import {
   loadTasks,
   moveTaskToStatusInList,
   persistTasks,
+  removeTagFromTasksInList,
   toggleSubtaskInList,
   toggleTaskInList,
   updateTaskInList,
@@ -123,6 +124,15 @@ export function useTasks() {
     [commitTasks],
   );
 
+  const removeTagFromTasks = useCallback(
+    async (tagId: string) => {
+      const next = removeTagFromTasksInList(tasksRef.current, tagId);
+      if (next === tasksRef.current) return;
+      await commitTasks(next);
+    },
+    [commitTasks],
+  );
+
   return {
     tasks,
     status,
@@ -135,5 +145,6 @@ export function useTasks() {
     moveTaskStatus,
     assignTaskToProject,
     deleteTask,
+    removeTagFromTasks,
   };
 }

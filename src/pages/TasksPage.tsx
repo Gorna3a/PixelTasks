@@ -2,8 +2,11 @@ import { useMemo, useState } from "react";
 import { Inbox, LoaderCircle, Plus, Search } from "lucide-react";
 import { TaskForm } from "../components/tasks/TaskForm";
 import { TaskCard } from "../components/tasks/TaskCard";
+import { TagFilter } from "../components/tags/TagFilter";
+import { TagManager } from "../components/tags/TagManager";
 import { Button } from "../components/ui/Button";
 import { useProjects } from "../hooks/useProjects";
+import { useTags } from "../hooks/useTags";
 import { useTasks } from "../hooks/useTasks";
 import { filterTasks, sortTasks, taskStats } from "../services/taskService";
 import type { PageId, TaskDraft, TaskFilter, TaskSort } from "../types";
@@ -25,12 +28,33 @@ const TASK_SORTS: { id: TaskSort; label: string }[] = [
 ];
 
 export function TasksPage({ onNavigate }: TasksPageProps) {
-  const { tasks, status, error, saveError, createTask, updateTask, toggleTask, toggleSubtask, deleteTask } = useTasks();
+  const {
+    tasks,
+    status,
+    error,
+    saveError,
+    createTask,
+    updateTask,
+    toggleTask,
+    toggleSubtask,
+    deleteTask,
+    removeTagFromTasks,
+  } = useTasks();
   const { projects } = useProjects();
+  const {
+    tags,
+    tagError,
+    saveError: tagSaveError,
+    clearTagError,
+    createTag,
+    renameTag,
+    deleteTag,
+  } = useTags();
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState<TaskFilter>("all");
   const [sort, setSort] = useState<TaskSort>("created");
   const [projectFilter, setProjectFilter] = useState<string>("all");
+  const [selectedTagIds, setSelectedTagIds] = useState<string[]>([]);
   const [formOpen, setFormOpen] = useState(false);
   const [editingTaskId, setEditingTaskId] = useState<string | null>(null);
 
@@ -49,8 +73,8 @@ export function TasksPage({ onNavigate }: TasksPageProps) {
     return tasks.filter((task) => task.projectId === projectFilter);
   }, [tasks, projectFilter]);
   const visibleTasks = useMemo(
-    () => sortTasks(filterTasks(projectScopedTasks, filter, query), sort),
-    [projectScopedTasks, filter, query, sort],
+    () => sortTasks(filterTasks(projectScopedTasks, filter, query, selectedTagIds), sort),
+    [projectScopedTasks, filter, query, selectedTagIds, sort],
   );
   const stats = useMemo(() => taskStats(tasks), [tasks]);
 
@@ -80,6 +104,14 @@ export function TasksPage({ onNavigate }: TasksPageProps) {
     setQuery("");
     setFilter("all");
     setSort("created");
+    setProjectFilter("all");
+    setSelectedTagIds([]);
+  };
+
+  const handleDeleteTag = async (tagId: string) => {
+    await deleteTag(tagId);
+    await removeTagFromTasks(tagId);
+    setSelectedTagIds((current) => current.filter((id) => id !== tagId));
   };
 
   return (
@@ -116,6 +148,7 @@ export function TasksPage({ onNavigate }: TasksPageProps) {
           key={editingTask?.id ?? "new-task"}
           task={editingTask}
           submitLabel={editingTask ? "Save task" : "Add task"}
+          availableTags={tags}
           onSubmit={editingTask ? handleUpdate : handleCreate}
           onCancel={() => {
             setFormOpen(false);
@@ -212,6 +245,8 @@ export function TasksPage({ onNavigate }: TasksPageProps) {
               </div>
             </div>
 
+            <TagFilter tags={tags} selectedTagIds={selectedTagIds} onChange={setSelectedTagIds} />
+
             {status === "loading" ? (
               <div className="flex items-center justify-center gap-3 border-[3px] border-line bg-page px-4 py-8 text-muted">
                 <LoaderCircle size={16} className="animate-spin" aria-hidden="true" />
@@ -223,6 +258,7 @@ export function TasksPage({ onNavigate }: TasksPageProps) {
                   <TaskCard
                     key={task.id}
                     task={task}
+                    tags={tags}
                     onToggleComplete={handleToggleComplete}
                     onToggleSubtask={(taskId, subtaskId) => void toggleSubtask(taskId, subtaskId)}
                     onEdit={(taskToEdit) => {
@@ -298,6 +334,16 @@ export function TasksPage({ onNavigate }: TasksPageProps) {
               ))}
             </dl>
           </div>
+
+          <TagManager
+            tags={tags}
+            tagError={tagError}
+            saveError={tagSaveError}
+            onCreate={createTag}
+            onRename={renameTag}
+            onDelete={handleDeleteTag}
+            onClearError={clearTagError}
+          />
         </div>
       </section>
     </div>

@@ -1,4 +1,5 @@
 import type { DragEvent } from "react";
+import { TaskTagList } from "../tags/TaskTagList";
 import {
   PRIORITY_LABELS,
   RECURRENCE_LABELS,
@@ -7,13 +8,14 @@ import {
   taskPriorityTone,
 } from "../../services/taskService";
 import { cn } from "../../lib/cn";
-import type { Task, TaskStatus } from "../../types";
+import type { Tag, Task, TaskStatus } from "../../types";
 import { Badge } from "../ui/Badge";
 import { Panel } from "../ui/Panel";
 import { PixelProgress } from "../ui/PixelProgress";
 
 interface KanbanBoardProps {
   tasks: Task[];
+  tags?: Tag[];
   onMoveTask: (taskId: string, status: TaskStatus) => void;
   onUnassignTask?: (taskId: string) => void;
 }
@@ -24,7 +26,7 @@ const COLUMNS: { id: TaskStatus; label: string }[] = [
   { id: "done", label: "Done" },
 ];
 
-export function KanbanBoard({ tasks, onMoveTask, onUnassignTask }: KanbanBoardProps) {
+export function KanbanBoard({ tasks, tags = [], onMoveTask, onUnassignTask }: KanbanBoardProps) {
   const handleDrop = (status: TaskStatus) => (event: DragEvent<HTMLDivElement>) => {
     event.preventDefault();
     const taskId = event.dataTransfer.getData("text/task-id");
@@ -83,6 +85,8 @@ export function KanbanBoard({ tasks, onMoveTask, onUnassignTask }: KanbanBoardPr
                           {task.recurrence !== "none" ? <Badge tone="surface">{RECURRENCE_LABELS[task.recurrence]}</Badge> : null}
                         </div>
                       </div>
+
+                      <TaskTagList tagIds={task.tagIds} tags={tags} className="mt-2" />
 
                       {checklist.total > 0 ? (
                         <div className="mt-2">

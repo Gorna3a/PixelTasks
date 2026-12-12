@@ -1,10 +1,12 @@
 import { useState } from "react";
-import { Check, Pencil, Trash2 } from "lucide-react";
+import { Bell, Check, Pencil, Trash2 } from "lucide-react";
 import { Badge } from "../ui/Badge";
 import { Button } from "../ui/Button";
 import { IconButton } from "../ui/IconButton";
 import { Panel } from "../ui/Panel";
 import { PixelProgress } from "../ui/PixelProgress";
+import { TaskTagList } from "../tags/TaskTagList";
+import { formatReminderLabel } from "../../services/reminderService";
 import {
   PRIORITY_LABELS,
   RECURRENCE_LABELS,
@@ -14,7 +16,7 @@ import {
   taskPriorityTone,
 } from "../../services/taskService";
 import { cn } from "../../lib/cn";
-import type { Task } from "../../types";
+import type { Tag, Task } from "../../types";
 
 interface TaskCardProps {
   task: Task;
@@ -23,6 +25,7 @@ interface TaskCardProps {
   onDelete: (task: Task) => void;
   onToggleSubtask?: (taskId: string, subtaskId: string) => void;
   projectName?: string | null;
+  tags?: Tag[];
 }
 
 export function TaskCard({
@@ -32,6 +35,7 @@ export function TaskCard({
   onDelete,
   onToggleSubtask,
   projectName = null,
+  tags = [],
 }: TaskCardProps) {
   const [confirmingDelete, setConfirmingDelete] = useState(false);
   const isCompleted = task.completed;
@@ -76,6 +80,8 @@ export function TaskCard({
               <Badge tone="outline">Standalone</Badge>
             </div>
           )}
+
+          <TaskTagList tagIds={task.tagIds} tags={tags} className="mt-2" />
 
           {checklist.total > 0 ? (
             <div className="mt-2.5 border-[3px] border-line bg-page">
@@ -131,6 +137,15 @@ export function TaskCard({
 
           <div className="mt-2 flex flex-wrap items-center gap-x-2.5 gap-y-1 font-mono text-[9px] uppercase leading-relaxed tracking-[0.03em] text-muted">
             <span>Due {formatDueLabel(task)}</span>
+            {task.reminder ? (
+              <>
+                <span aria-hidden="true" className="h-2.5 w-px bg-line/40" />
+                <span className="inline-flex items-center gap-1">
+                  <Bell size={9} aria-hidden="true" />
+                  Reminder {formatReminderLabel(task.reminder)}
+                </span>
+              </>
+            ) : null}
             <span aria-hidden="true" className="h-2.5 w-px bg-line/40" />
             <span>Updated {formatTaskTimestamp(task.updatedAt)}</span>
           </div>

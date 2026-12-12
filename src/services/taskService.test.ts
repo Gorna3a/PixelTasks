@@ -10,6 +10,7 @@ import {
   nextRecurrenceDateKey,
   normalizeStoredTasks,
   projectProgress,
+  removeTagFromTasksInList,
   subtaskProgress,
   toggleSubtaskInList,
   toggleTaskInList,
@@ -33,6 +34,8 @@ function sampleTask(overrides: Partial<Task> = {}): Task {
     recurrence: "none",
     recurrenceAnchorDay: null,
     recurrenceSourceId: null,
+    tagIds: [],
+    reminder: null,
     ...overrides,
   };
 }
@@ -66,6 +69,8 @@ test("createTaskInList creates a todo task with optional project and due date", 
   assert.equal(tasks[0].recurrence, "none");
   assert.equal(tasks[0].recurrenceAnchorDay, null);
   assert.equal(tasks[0].recurrenceSourceId, null);
+  assert.deepEqual(tasks[0].tagIds, []);
+  assert.equal(tasks[0].reminder, null);
 });
 
 test("createTaskInList stores checklist items and recurrence settings", () => {
@@ -715,6 +720,80 @@ test("editing a recurring task keeps recurrence settings and anchor stable", () 
   const retimed = updateTaskInList([edited], "monthly", { recurrence: "weekly" })[0];
   assert.equal(retimed.recurrence, "weekly");
   assert.equal(retimed.recurrenceAnchorDay, null);
+});
+
+
+test("task creation and normalization preserve tags and reminders", () => {
+  const tasks = createTaskInList([], {
+    title: "Tagged",
+    description: "",
+    priority: "medium",
+    dueDate: "2026-12-10",
+    tagIds: ["t1", "t1", " t2 ", ""],
+    reminder: { time: "09:30", daysBefore: 1 },
+  });
+
+  assert.deepEqual(tasks[0].tagIds, ["t1", "t2"]);
+  assert.deepEqual(tasks[0].reminder, { time: "09:30", daysBefore: 1 });
+
+  const normalized = normalizeStoredTasks([
+    {
+      ...tasks[0],
+      tagIds: ["t2", 123, "t2"],
+      reminder: { time: "bad", daysBefore: 1 },
+    },
+  ]);
+  assert.deepEqual(normalized[0].tagIds, ["t2"]);
+  assert.equal(normalized[0].reminder, null);
+
+  const legacy = normalizeStoredTasks([
+    {
+      id: "legacy-no-tags",
+      title: "Legacy",
+      priority: "low",
+      completed: false,
+      createdAt: "2026-01-01T00:00:00.000Z",
+      updatedAt: "2026-01-01T00:00:00.000Z",
+      dueDate: null,
+      status: "todo",
+    },
+  ]);
+  assert.deepEqual(legacy[0].tagIds, []);
+  assert.equal(legacy[0].reminder, null);
+});
+
+test("reminders are cleared when due date is removed and preserved on recurrence", () => {
+  const tasks = createTaskInList([], {
+    title: "Reminder",
+    description: "",
+    priority: "medium",
+    dueDate: "2026-12-10",
+    recurrence: "daily",
+    reminder: { time: "08:00", daysBefore: 0 },
+  });
+
+  const cleared = updateTaskInList(tasks, tasks[0].id, { dueDate: null });
+  assert.equal(cleared[0].reminder, null);
+
+  const completed = toggleTaskInList(tasks, tasks[0].id, new Date(2026, 11, 10, 9, 0, 0));
+  const next = completed.find((task) => task.recurrenceSourceId === tasks[0].id);
+  assert.ok(next);
+  assert.deepEqual(next.reminder, { time: "08:00", daysBefore: 0 });
+  assert.deepEqual(next.tagIds, []);
+});
+
+test("tag filters and tag removal keep tasks intact", () => {
+  const tagged = sampleTask({ id: "a", tagIds: ["work", "home"] });
+  const other = sampleTask({ id: "b", tagIds: ["errands"] });
+  const none = sampleTask({ id: "c", tagIds: [] });
+
+  assert.deepEqual(filterTasks([tagged, other, none], "all", "", ["work"]).map((t) => t.id), ["a"]);
+  assert.deepEqual(filterTasks([tagged, other, none], "all", "", ["work", "errands"]).map((t) => t.id), ["a", "b"]);
+
+  const removed = removeTagFromTasksInList([tagged, other], "work");
+  assert.deepEqual(removed.find((t) => t.id === "a")?.tagIds, ["home"]);
+  assert.deepEqual(removed.find((t) => t.id === "b")?.tagIds, ["errands"]);
+  assert.equal(removed.length, 2);
 });
 
 test("task search includes checklist item titles", () => {

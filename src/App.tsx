@@ -1,5 +1,6 @@
 import { AppShell } from "./components/layout/AppShell";
 import { useNavigation } from "./hooks/useNavigation";
+import { useReminderScheduler } from "./hooks/useReminderScheduler";
 import { CalendarPage } from "./pages/CalendarPage";
 import { HomePage } from "./pages/HomePage";
 import { ProjectsPage } from "./pages/ProjectsPage";
@@ -8,6 +9,7 @@ import { TasksPage } from "./pages/TasksPage";
 
 function App() {
   const { activePage, projectId, navigate, navigateToProject } = useNavigation();
+  useReminderScheduler();
 
   let pageContent;
 

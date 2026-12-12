@@ -5,6 +5,7 @@ import { KanbanBoard } from "../components/projects/KanbanBoard";
 import { ProjectCard } from "../components/projects/ProjectCard";
 import { ProjectForm } from "../components/projects/ProjectForm";
 import { useProjects } from "../hooks/useProjects";
+import { useTags } from "../hooks/useTags";
 import { useTasks } from "../hooks/useTasks";
 import { projectProgress } from "../services/taskService";
 import { Button } from "../components/ui/Button";
@@ -30,6 +31,7 @@ export function ProjectsPage({ onNavigate, navigateToProject, projectId = null }
     deleteProject,
   } = useProjects();
   const { tasks, createTask, moveTaskStatus, assignTaskToProject } = useTasks();
+  const { tags } = useTags();
 
   const [taskFormOpen, setTaskFormOpen] = useState(false);
   const [formOpen, setFormOpen] = useState(false);
@@ -168,6 +170,7 @@ export function ProjectsPage({ onNavigate, navigateToProject, projectId = null }
               <div className="mt-3">
                 <KanbanBoard
                   tasks={projectTasks}
+                  tags={tags}
                   onMoveTask={(taskId, status) => void moveTaskStatus(taskId, status)}
                   onUnassignTask={(taskId) => void assignTaskToProject(taskId, null)}
                 />
@@ -224,6 +227,7 @@ export function ProjectsPage({ onNavigate, navigateToProject, projectId = null }
             task={null}
             submitLabel="Add task"
             projectId={project.id}
+            availableTags={tags}
             onSubmit={async (draft) => {
               await createTask({ ...draft, projectId: project.id });
               setTaskFormOpen(false);

@@ -1,9 +1,17 @@
 import { Check, Database, Download, Laptop, RefreshCw, Smartphone } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
+import { Bell } from "lucide-react";
 import { useTheme } from "../hooks/useTheme";
 import { cn } from "../lib/cn";
 import { appStorage, getStorageDiagnostics } from "../services/storage";
 import type { StorageDiagnostics } from "../services/storage";
+import {
+  getNotificationPermissionState,
+  notificationRuntimeSupported,
+  requestNotificationPermission,
+  sendTestNotification,
+  type NotificationPermissionState,
+} from "../services/notificationService";
 import {
   ANDROID_RELEASE_CERT_SHA256,
   checkAndroidUpdate,
@@ -102,10 +110,19 @@ function statusLabel(status: UpdateStatus, available: boolean): string {
   }
 }
 
+function notificationStatusLabel(status: NotificationPermissionState): string {
+  switch (status) {
+    case "granted": return "Enabled";
+    case "denied": return "Blocked";
+    case "default": return "Not requested";
+    case "unsupported": return "Unsupported";
+  }
+}
+
 export function SettingsPage() {
   const { theme, setTheme } = useTheme();
   const [storage, setStorage] = useState<StorageDiagnostics>(() => getStorageDiagnostics());
-  const [currentVersion, setCurrentVersion] = useState("0.1.1");
+  const [currentVersion, setCurrentVersion] = useState("0.1.2");
   const [platform, setPlatform] = useState<UpdatePlatform>("unknown");
   const [updateStatus, setUpdateStatus] = useState<UpdateStatus>("idle");
   const [updateMessage, setUpdateMessage] = useState<string | null>(null);
@@ -114,6 +131,9 @@ export function SettingsPage() {
   const desktopUpdateRef = useRef<DesktopUpdate>(null);
   const [progress, setProgress] = useState<UpdateProgress | null>(null);
   const [lastCheckedAt, setLastCheckedAt] = useState<string | null>(() => localStorage.getItem(LAST_UPDATE_CHECK_KEY));
+
+  const [notificationPermission, setNotificationPermission] = useState<NotificationPermissionState>("default");
+  const [notificationMessage, setNotificationMessage] = useState<string | null>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -130,10 +150,15 @@ export function SettingsPage() {
   useEffect(() => {
     let cancelled = false;
     void (async () => {
-      const [version, detectedPlatform] = await Promise.all([getCurrentVersion(), getRuntimePlatform()]);
+      const [version, detectedPlatform, permission] = await Promise.all([
+        getCurrentVersion(),
+        getRuntimePlatform(),
+        getNotificationPermissionState(),
+      ]);
       if (cancelled) return;
       setCurrentVersion(version);
       setPlatform(detectedPlatform);
+      setNotificationPermission(permission);
     })();
     return () => {
       cancelled = true;
@@ -155,6 +180,31 @@ export function SettingsPage() {
       void closeDesktopUpdate(desktopUpdateRef.current);
     };
   }, []);
+
+  async function handleRequestNotificationPermission() {
+    const next = await requestNotificationPermission();
+    setNotificationPermission(next);
+    if (next === "granted") {
+      setNotificationMessage("Notifications enabled. Task reminders will appear on this device.");
+    } else if (next === "denied") {
+      setNotificationMessage("Notifications are blocked. Enable them in your system/app settings.");
+    } else if (next === "unsupported") {
+      setNotificationMessage("Notifications are not available in this runtime.");
+    } else {
+      setNotificationMessage("Notification permission was not granted.");
+    }
+  }
+
+  async function handleTestNotification() {
+    const permission = await requestNotificationPermission();
+    setNotificationPermission(permission);
+    if (permission !== "granted") {
+      setNotificationMessage("Enable notifications before sending a test.");
+      return;
+    }
+    const sent = await sendTestNotification();
+    setNotificationMessage(sent ? "Test notification sent." : "The notification could not be delivered.");
+  }
 
   async function handleCheckForUpdates() {
     setUpdateStatus("checking");
@@ -366,6 +416,37 @@ export function SettingsPage() {
         </Panel>
 
         <div className="space-y-4">
+          <Panel className="overflow-hidden">
+            <SectionHeading kicker="Alerts" title="Notifications" action={<Bell size={14} className="text-muted" aria-hidden="true" />} />
+            <div className="space-y-3 px-4 py-4">
+              <div className="flex items-start justify-between gap-3">
+                <div>
+                  <p className="font-display text-[9px] uppercase tracking-wider text-muted">Permission</p>
+                  <p className="mt-1 font-pixel text-[12px] uppercase tracking-[0.06em]">{notificationStatusLabel(notificationPermission)}</p>
+                </div>
+                <Badge tone={notificationPermission === "granted" ? "accent" : notificationPermission === "denied" ? "orange" : "surface"}>
+                  {notificationPermission === "granted" ? "Ready" : "Action"}
+                </Badge>
+              </div>
+              <p className="text-[10px] leading-relaxed text-muted">
+                PixelTasks uses local notifications for task reminders. Reminders are scheduled while the app is installed and fire when the app is running or the next time it opens (missed reminders within 24 hours).
+              </p>
+              <div className="flex flex-wrap gap-2">
+                <Button variant="primary" onClick={() => void handleRequestNotificationPermission()} disabled={!notificationRuntimeSupported()}>
+                  Enable notifications
+                </Button>
+                <Button variant="quiet" onClick={() => void handleTestNotification()} disabled={!notificationRuntimeSupported()}>
+                  Send test
+                </Button>
+              </div>
+              {notificationMessage ? (
+                <p className="border-[2px] border-line bg-surface-2 px-2 py-2 text-[10px] leading-relaxed text-muted">
+                  {notificationMessage}
+                </p>
+              ) : null}
+            </div>
+          </Panel>
+
           <Panel className="overflow-hidden">
             <SectionHeading kicker="Software" title="Updates" action={<span className="pixel-status-led" aria-hidden="true" />} />
             <div className="space-y-3 px-4 py-4">

@@ -1,5 +1,7 @@
 import { appStorage } from "./storage/index.ts";
 import { addDays, addMonthsClamped, isDateKey, toDateKey } from "./dateUtils.ts";
+import { normalizeReminder } from "./reminderService.ts";
+import { taskMatchesTags } from "./tagService.ts";
 import type {
   Subtask,
   Task,
@@ -13,9 +15,29 @@ import type {
 
 const TASK_STORAGE_KEY = "tasks";
 
+export const TASKS_CHANGED_EVENT = "pixeltasks:tasks-changed";
+
 export type TaskUpdate = Partial<
-  Pick<TaskDraft, "title" | "description" | "priority" | "dueDate" | "subtasks" | "recurrence">
+  Pick<
+    TaskDraft,
+    "title" | "description" | "priority" | "dueDate" | "subtasks" | "recurrence" | "tagIds" | "reminder"
+  >
 >;
+
+export function normalizeTagIds(input: unknown): string[] {
+  if (!Array.isArray(input)) return [];
+
+  const ids: string[] = [];
+  const seen = new Set<string>();
+  for (const entry of input) {
+    if (typeof entry !== "string") continue;
+    const id = entry.trim();
+    if (id.length === 0 || seen.has(id)) continue;
+    seen.add(id);
+    ids.push(id);
+  }
+  return ids;
+}
 
 export const RECURRENCE_LABELS: Record<TaskRecurrence, string> = {
   none: "Once",
@@ -170,6 +192,8 @@ export function buildTask(draft: TaskDraft): Task {
     recurrence,
     recurrenceAnchorDay: recurrence === "monthly" ? dayOfDateKey(draft.dueDate) : null,
     recurrenceSourceId: null,
+    tagIds: normalizeTagIds(draft.tagIds),
+    reminder: normalizeReminder(draft.reminder),
   };
 }
 
@@ -220,6 +244,8 @@ export function normalizeStoredTasks(stored: unknown): Task[] {
         recurrence === "monthly" ? normalizeRecurrenceAnchorDay(record.recurrenceAnchorDay) : null,
       recurrenceSourceId:
         typeof record.recurrenceSourceId === "string" ? record.recurrenceSourceId : null,
+      tagIds: normalizeTagIds(record.tagIds),
+      reminder: normalizeReminder(record.reminder),
     });
   }
 
@@ -233,6 +259,9 @@ export async function loadTasks(): Promise<Task[]> {
 
 export async function persistTasks(tasks: Task[]): Promise<void> {
   await appStorage.set<Task[]>(TASK_STORAGE_KEY, tasks);
+  if (typeof window !== "undefined" && typeof window.dispatchEvent === "function") {
+    window.dispatchEvent(new Event(TASKS_CHANGED_EVENT));
+  }
 }
 
 export function createTaskInList(tasks: Task[], draft: TaskDraft): Task[] {
@@ -258,6 +287,11 @@ export function updateTaskInList(tasks: Task[], id: string, changes: TaskUpdate)
           ? dayOfDateKey(nextDueDate)
           : currentAnchorDay
         : null;
+    const nextReminder = nextDueDate
+      ? changes.reminder !== undefined
+        ? normalizeReminder(changes.reminder)
+        : task.reminder
+      : null;
 
     return {
       ...task,
@@ -273,6 +307,8 @@ export function updateTaskInList(tasks: Task[], id: string, changes: TaskUpdate)
       subtasks: changes.subtasks !== undefined ? normalizeSubtasks(changes.subtasks) : task.subtasks,
       recurrence: nextRecurrence,
       recurrenceAnchorDay: nextAnchorDay,
+      tagIds: changes.tagIds !== undefined ? normalizeTagIds(changes.tagIds) : task.tagIds,
+      reminder: nextReminder,
       completed: task.completed,
       createdAt: task.createdAt,
       updatedAt: now,
@@ -337,6 +373,8 @@ function buildNextOccurrence(task: Task, tasks: Task[], now: Date): Task {
     subtasks: cloneSubtasksForOccurrence(task.subtasks),
     recurrenceAnchorDay: task.recurrence === "monthly" ? anchorDay : null,
     recurrenceSourceId: task.id,
+    tagIds: [...task.tagIds],
+    reminder: task.reminder,
   };
 }
 
@@ -448,6 +486,20 @@ export function deleteTaskFromList(tasks: Task[], id: string): Task[] {
     .map((task) => (task.recurrenceSourceId === id ? { ...task, recurrenceSourceId: null } : task));
 }
 
+/** Removes a tag id from every task while keeping the tasks themselves. */
+export function removeTagFromTasksInList(tasks: Task[], tagId: string): Task[] {
+  const now = new Date().toISOString();
+  return tasks.map((task) =>
+    task.tagIds.includes(tagId)
+      ? {
+          ...task,
+          tagIds: task.tagIds.filter((id) => id !== tagId),
+          updatedAt: now,
+        }
+      : task,
+  );
+}
+
 export function taskStats(tasks: Task[]): TaskStat[] {
   const total = tasks.length;
   const completed = tasks.filter((task) => task.completed).length;
@@ -482,12 +534,21 @@ export function taskStats(tasks: Task[]): TaskStat[] {
   ];
 }
 
-export function filterTasks(tasks: Task[], filter: TaskFilter, query: string): Task[] {
+export function filterTasks(
+  tasks: Task[],
+  filter: TaskFilter,
+  query: string,
+  tagIds: readonly string[] = [],
+): Task[] {
   const normalizedQuery = query.trim().toLowerCase();
 
   return tasks.filter((task) => {
     const matchesFilter = filter === "all" || (filter === "active" ? !task.completed : task.completed);
     if (!matchesFilter) {
+      return false;
+    }
+
+    if (!taskMatchesTags(task, tagIds)) {
       return false;
     }
 
