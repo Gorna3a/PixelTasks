@@ -70,7 +70,7 @@ export async function getCurrentVersion(): Promise<string> {
       // fall through
     }
   }
-  return "0.1.0";
+  return "0.1.1";
 }
 
 export async function getRuntimePlatform(): Promise<UpdatePlatform> {

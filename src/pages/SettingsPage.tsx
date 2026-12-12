@@ -105,7 +105,7 @@ function statusLabel(status: UpdateStatus, available: boolean): string {
 export function SettingsPage() {
   const { theme, setTheme } = useTheme();
   const [storage, setStorage] = useState<StorageDiagnostics>(() => getStorageDiagnostics());
-  const [currentVersion, setCurrentVersion] = useState("0.1.0");
+  const [currentVersion, setCurrentVersion] = useState("0.1.1");
   const [platform, setPlatform] = useState<UpdatePlatform>("unknown");
   const [updateStatus, setUpdateStatus] = useState<UpdateStatus>("idle");
   const [updateMessage, setUpdateMessage] = useState<string | null>(null);

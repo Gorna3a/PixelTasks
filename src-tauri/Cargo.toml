@@ -1,6 +1,6 @@
 [package]
 name = "pixel_tasks"
-version = "0.1.0"
+version = "0.1.1"
 description = "PixelTasks - a local-first pixel-art task station"
 authors = ["PixelCode"]
 edition = "2024"
