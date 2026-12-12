@@ -19,3 +19,8 @@
 # If you keep the line number information, uncomment this to
 # hide the original source file name.
 #-renamesourcefileattribute SourceFile
+
+# Keep JNI-called updater class/method (invoked from Rust via JNI).
+-keep class com.pixelcode.pixeltasks.UpdateInstaller {
+    public static java.lang.String installApk(android.app.Activity, java.lang.String, java.lang.String, java.lang.String);
+}

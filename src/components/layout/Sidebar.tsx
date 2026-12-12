@@ -12,7 +12,7 @@ interface SidebarProps {
 }
 
 export function Sidebar({ currentPage, onNavigate }: SidebarProps) {
-  const [version, setVersion] = useState("0.2.2");
+  const [version, setVersion] = useState("0.2.3");
 
   useEffect(() => {
     void getCurrentVersion().then(setVersion).catch(() => {});

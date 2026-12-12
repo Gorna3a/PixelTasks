@@ -140,13 +140,15 @@ export function SettingsPage() {
   const [reminderStateMap, setReminderStateMap] = useState<Record<string, { signature: string; notifiedAt: string }>>({});
   const [reminderBusyId, setReminderBusyId] = useState<string | null>(null);
   const [storage, setStorage] = useState<StorageDiagnostics>(() => getStorageDiagnostics());
-  const [currentVersion, setCurrentVersion] = useState("0.2.2");
+  const [currentVersion, setCurrentVersion] = useState("0.2.3");
   const [platform, setPlatform] = useState<UpdatePlatform>("unknown");
   const [updateStatus, setUpdateStatus] = useState<UpdateStatus>("idle");
   const [updateMessage, setUpdateMessage] = useState<string | null>(null);
   const [availableRelease, setAvailableRelease] = useState<ReleaseInfo | null>(null);
   const [desktopUpdate, setDesktopUpdate] = useState<DesktopUpdate>(null);
   const desktopUpdateRef = useRef<DesktopUpdate>(null);
+  const downloadedApkPathRef = useRef<string | null>(null);
+  const downloadedApkVersionRef = useRef<string | null>(null);
   const [progress, setProgress] = useState<UpdateProgress | null>(null);
   const [lastCheckedAt, setLastCheckedAt] = useState<string | null>(() => localStorage.getItem(LAST_UPDATE_CHECK_KEY));
 
@@ -402,12 +404,33 @@ export function SettingsPage() {
           throw new Error("No Android APK asset was found for this release.");
         }
         setUpdateStatus("downloading");
-        const apkPath = await downloadAndroidApk(availableRelease, (p) => setProgress(p));
+        let apkPath = downloadedApkPathRef.current;
+        const sameVersion = downloadedApkVersionRef.current === availableRelease.version;
+        if (!apkPath || !sameVersion) {
+          apkPath = await downloadAndroidApk(availableRelease, (p) => setProgress(p));
+          downloadedApkPathRef.current = apkPath;
+          downloadedApkVersionRef.current = availableRelease.version;
+        } else {
+          // Reuse verified APK already downloaded in this session.
+          setProgress(null);
+        }
         setUpdateStatus("installing");
-        setUpdateMessage(
-          "APK downloaded and verified. Launching Android installer... If prompted, allow PixelTasks to install unknown apps.",
-        );
-        await installAndroidApk(apkPath);
+        setUpdateMessage("APK downloaded and verified. Checking install permission...");
+        const installResult = await installAndroidApk(apkPath);
+        if (installResult === "permission_required") {
+          setUpdateStatus("available");
+          setUpdateMessage(
+            "PixelTasks needs permission to install updates. Android opened this app's install settings. Enable \"Allow from this source\", return to PixelTasks, then tap Update again.",
+          );
+          return;
+        }
+        if (installResult === "permission_required_no_settings") {
+          setUpdateStatus("error");
+          setUpdateMessage(
+            "PixelTasks needs permission to install updates, but Android settings could not be opened automatically. Open system settings > Apps > PixelTasks > Install unknown apps, enable it, then tap Update again.",
+          );
+          return;
+        }
         setUpdateStatus("installed");
         setUpdateMessage(
           "Installer launched. Confirm the Android prompt to finish updating. PixelTasks may close during installation ? this is normal.",

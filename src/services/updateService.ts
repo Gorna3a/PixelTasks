@@ -241,15 +241,19 @@ export async function downloadAndroidApk(
   return destination;
 }
 
-export async function installAndroidApk(apkPath: string): Promise<void> {
+export type AndroidInstallResult = "ok" | "permission_required" | "permission_required_no_settings";
+
+export async function installAndroidApk(apkPath: string): Promise<AndroidInstallResult> {
   const result = await invoke<string>("install_android_apk", {
     apkPath,
     expectedPackageName: EXPECTED_ANDROID_PACKAGE,
     expectedSha256: ANDROID_RELEASE_CERT_SHA256,
   });
+  if (result === "permission_required" || result === "permission_required_no_settings") return result;
   if (result !== "ok") {
     throw new Error(result || "Failed to launch installer.");
   }
+  return "ok";
 }
 
 export async function openReleasePage(url?: string): Promise<void> {

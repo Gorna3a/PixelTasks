@@ -74,7 +74,7 @@ fn install_android_apk(
             .get_string((&obj).into())
             .map_err(|e| e.to_string())?
             .into();
-        if out == "ok" {
+        if out == "ok" || out == "permission_required" || out == "permission_required_no_settings" {
             Ok(out)
         } else {
             Err(out)
