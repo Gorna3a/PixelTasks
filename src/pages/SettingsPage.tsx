@@ -140,7 +140,7 @@ export function SettingsPage() {
   const [reminderStateMap, setReminderStateMap] = useState<Record<string, { signature: string; notifiedAt: string }>>({});
   const [reminderBusyId, setReminderBusyId] = useState<string | null>(null);
   const [storage, setStorage] = useState<StorageDiagnostics>(() => getStorageDiagnostics());
-  const [currentVersion, setCurrentVersion] = useState("0.2.3");
+  const [currentVersion, setCurrentVersion] = useState("0.2.4");
   const [platform, setPlatform] = useState<UpdatePlatform>("unknown");
   const [updateStatus, setUpdateStatus] = useState<UpdateStatus>("idle");
   const [updateMessage, setUpdateMessage] = useState<string | null>(null);
