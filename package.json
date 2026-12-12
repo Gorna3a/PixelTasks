@@ -7,7 +7,7 @@
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
     "typecheck": "tsc --noEmit",
-    "test": "node --experimental-strip-types --test src/services/dateUtils.test.ts src/services/taskService.test.ts src/services/calendarService.test.ts src/services/tagService.test.ts src/services/reminderService.test.ts src/services/syncService.test.ts src/services/authErrors.test.ts",
+    "test": "node --experimental-strip-types --test src/services/dateUtils.test.ts src/services/taskService.test.ts src/services/calendarService.test.ts src/services/tagService.test.ts src/services/reminderService.test.ts src/services/syncService.test.ts src/services/authErrors.test.ts src/services/firebase/oauthCore.test.ts",
     "version:check": "node scripts/check-version.mjs",
     "preview": "vite preview",
     "tauri": "tauri"
