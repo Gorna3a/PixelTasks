@@ -1,12 +1,14 @@
 import { NAV_ITEMS_BY_ID } from "../../config/navigation";
 import type { PageId } from "../../types";
 import { ThemeToggle } from "../ui/ThemeToggle";
+import { ProfileTopButton } from "./ProfileTopButton";
 
 interface CrtHeaderProps {
   currentPage: PageId;
+  onNavigate: (page: PageId) => void;
 }
 
-export function CrtHeader({ currentPage }: CrtHeaderProps) {
+export function CrtHeader({ currentPage, onNavigate }: CrtHeaderProps) {
   const page = NAV_ITEMS_BY_ID[currentPage];
 
   return (
@@ -32,13 +34,7 @@ export function CrtHeader({ currentPage }: CrtHeaderProps) {
       </p>
 
       <div className="ml-auto flex shrink-0 items-center gap-3">
-        <div className="hidden items-center gap-2 font-display text-[9px] uppercase tracking-wider text-muted xl:flex">
-          <span aria-hidden="true" className="pixel-status-led" />
-          Sys.online
-        </div>
-        <span className="hidden border-2 border-line bg-page px-2 py-1 font-display text-[9px] uppercase leading-none tracking-wider md:inline-block">
-          Stage 01
-        </span>
+        <ProfileTopButton onNavigate={onNavigate} />
         <ThemeToggle className="min-h-[32px] px-2 py-1 text-[10px]" />
       </div>
     </header>

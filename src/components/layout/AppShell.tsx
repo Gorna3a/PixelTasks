@@ -24,8 +24,8 @@ export function AppShell({ children, currentPage, onNavigate }: AppShellProps) {
       <Sidebar currentPage={currentPage} onNavigate={onNavigate} />
 
       <div className="flex min-h-screen min-w-0 flex-col">
-        <MobileTopBar />
-        <CrtHeader currentPage={currentPage} />
+        <MobileTopBar onNavigate={onNavigate} />
+        <CrtHeader currentPage={currentPage} onNavigate={onNavigate} />
 
         <div className="flex flex-1 flex-col pb-[calc(74px+env(safe-area-inset-bottom))] lg:pb-0">
           <main

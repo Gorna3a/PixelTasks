@@ -13,7 +13,7 @@ export function BottomNav({ currentPage, onNavigate }: BottomNavProps) {
       aria-label="Mobile navigation"
       className="fixed inset-x-0 bottom-0 z-40 border-t-[3px] border-line bg-surface pb-[env(safe-area-inset-bottom)] lg:hidden"
     >
-      <ul className="grid grid-cols-5">
+      <ul className={cn("grid", NAV_ITEMS.length === 6 ? "grid-cols-6" : "grid-cols-5")}>
         {NAV_ITEMS.map((item) => {
           const isActive = currentPage === item.id;
           const Icon = item.icon;

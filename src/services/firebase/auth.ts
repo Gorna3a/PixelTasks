@@ -105,17 +105,26 @@ export async function signInWithOAuth(provider: "google" | "github"): Promise<Au
   const { signInWithPopup, signInWithRedirect } = await import("firebase/auth");
   const p = provider === "google" ? await getGoogleProvider() : await getGithubProvider();
   try {
-    const cred = await signInWithPopup(auth, p);
+    // On some webviews signInWithPopup can hang without rejecting; fail fast so UI doesn't look frozen.
+    const cred = await Promise.race([
+      signInWithPopup(auth, p),
+      new Promise<never>((_, reject) => window.setTimeout(() => reject(new Error("Google/GitHub sign-in timed out in this app view. Use email/password, or configure a Tauri deep-link OAuth flow.")), 15000)),
+    ]);
     return toAuthUser(cred.user);
   } catch (error) {
     const code = typeof error === "object" && error && "code" in error ? String((error as { code?: unknown }).code) : "";
     if (
       code === "auth/popup-blocked" ||
       code === "auth/operation-not-supported-in-this-environment" ||
-      code === "auth/unauthorized-domain"
+      code === "auth/unauthorized-domain" ||
+      code === "auth/internal-error"
     ) {
-      await signInWithRedirect(auth, p);
-      return null;
+      try {
+        await signInWithRedirect(auth, p);
+        return null;
+      } catch (redirectError) {
+        throw redirectError;
+      }
     }
     throw error;
   }

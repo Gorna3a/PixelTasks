@@ -12,7 +12,7 @@ interface SidebarProps {
 }
 
 export function Sidebar({ currentPage, onNavigate }: SidebarProps) {
-  const [version, setVersion] = useState("0.1.2");
+  const [version, setVersion] = useState("0.2.2");
 
   useEffect(() => {
     void getCurrentVersion().then(setVersion).catch(() => {});
@@ -37,7 +37,7 @@ export function Sidebar({ currentPage, onNavigate }: SidebarProps) {
       <nav aria-label="Primary" className="flex flex-1 flex-col overflow-y-auto px-3 py-5">
         <div className="mb-3 flex items-center justify-between px-2">
           <p className="section-label">Command center</p>
-          <span className="font-display text-[9px] text-muted">05</span>
+          <span className="font-display text-[9px] text-muted">{String(NAV_ITEMS.length).padStart(2, "0")}</span>
         </div>
         <div className="space-y-1.5">
           {NAV_ITEMS.map((item, index) => {

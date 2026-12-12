@@ -4,6 +4,7 @@ import {
   House,
   ListTodo,
   Settings,
+  User,
   type LucideIcon,
 } from "lucide-react";
 import type { PageId } from "../types";
@@ -32,6 +33,13 @@ export const NAV_ITEMS: NavigationItem[] = [
     shortLabel: "Calendar",
     crtPath: "~/calendar",
     icon: CalendarDays,
+  },
+  {
+    id: "profile",
+    label: "Profile",
+    shortLabel: "Profile",
+    crtPath: "~/profile",
+    icon: User,
   },
   {
     id: "settings",

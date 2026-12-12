@@ -4,6 +4,7 @@ import { Bell } from "lucide-react";
 import { useTheme } from "../hooks/useTheme";
 import { useAuth } from "../hooks/useAuth";
 import { useCloudSync } from "../hooks/useCloudSync";
+import { saveAccountMode } from "../services/accountModeService";
 import { cn } from "../lib/cn";
 import { appStorage, getStorageDiagnostics } from "../services/storage";
 import type { StorageDiagnostics } from "../services/storage";
@@ -139,7 +140,7 @@ export function SettingsPage() {
   const [reminderStateMap, setReminderStateMap] = useState<Record<string, { signature: string; notifiedAt: string }>>({});
   const [reminderBusyId, setReminderBusyId] = useState<string | null>(null);
   const [storage, setStorage] = useState<StorageDiagnostics>(() => getStorageDiagnostics());
-  const [currentVersion, setCurrentVersion] = useState("0.2.1");
+  const [currentVersion, setCurrentVersion] = useState("0.2.2");
   const [platform, setPlatform] = useState<UpdatePlatform>("unknown");
   const [updateStatus, setUpdateStatus] = useState<UpdateStatus>("idle");
   const [updateMessage, setUpdateMessage] = useState<string | null>(null);
@@ -444,7 +445,7 @@ export function SettingsPage() {
       />
 
       <div className="grid gap-4 xl:grid-cols-[minmax(0,1.15fr)_minmax(300px,0.85fr)] xl:items-start">
-        <Panel className="overflow-hidden xl:col-span-2">
+        <Panel className="min-w-0 overflow-hidden xl:col-span-2">
           <SectionHeading kicker="Account" title="PixelCode account" action={<span className="pixel-status-led" aria-hidden="true" />} />
           <div className="space-y-4 px-4 py-4">
             {!authAvailable ? (
@@ -460,7 +461,7 @@ export function SettingsPage() {
                     <p className="mt-2 break-all text-[10px] leading-relaxed text-muted">{user.email || "No email"}</p>
                     <p className="mt-1 break-all font-mono text-[9px] text-muted">UID: {user.uid}</p>
                   </div>
-                  <Button variant="quiet" onClick={() => void signOutUser()}>Sign out</Button>
+                  <Button variant="quiet" onClick={() => { void (async () => { await signOutUser(); await saveAccountMode("unset"); window.location.hash = "#/welcome"; })(); }}>Sign out</Button>
                 </div>
 
                 <div className="border-[2px] border-line bg-surface-2 p-3">
@@ -531,7 +532,7 @@ export function SettingsPage() {
             )}
           </div>
         </Panel>
-        <Panel className="overflow-hidden">
+        <Panel className="min-w-0 overflow-hidden">
           <SectionHeading kicker="Display" title="Appearance" />
           <div className="p-4 sm:p-5">
             <p className="text-[12px] leading-relaxed text-muted">
@@ -612,7 +613,7 @@ export function SettingsPage() {
         </Panel>
 
         <div className="space-y-4">
-          <Panel className="overflow-hidden">
+          <Panel className="min-w-0 overflow-hidden">
             <SectionHeading kicker="Alerts" title="Notifications" action={<Bell size={14} className="text-muted" aria-hidden="true" />} />
             <div className="space-y-3 px-4 py-4">
               <div className="flex items-start justify-between gap-3">
@@ -643,7 +644,7 @@ export function SettingsPage() {
             </div>
           </Panel>
 
-          <Panel className="overflow-hidden">
+          <Panel className="min-w-0 overflow-hidden">
             <SectionHeading kicker="Reminders" title="Reminder center" action={<span className="pixel-status-led" aria-hidden="true" />} />
             <div className="space-y-3 px-4 py-4">
               <p className="text-[10px] leading-relaxed text-muted">
@@ -691,7 +692,7 @@ export function SettingsPage() {
             </div>
           </Panel>
 
-          <Panel className="overflow-hidden">
+          <Panel className="min-w-0 overflow-hidden">
             <SectionHeading kicker="Software" title="Updates" action={<span className="pixel-status-led" aria-hidden="true" />} />
             <div className="space-y-3 px-4 py-4">
               <div className="flex flex-wrap items-start justify-between gap-3">
@@ -772,26 +773,25 @@ export function SettingsPage() {
               ) : null}
 
               <dl className="border-t-[2px] border-line/30 pt-2 text-[10px]">
-                <div className="flex items-center justify-between gap-3 py-1">
+                <div className="flex flex-wrap items-center justify-between gap-3 py-1">
                   <dt className="font-display text-[8px] uppercase tracking-wider text-muted">Last checked</dt>
-                  <dd className="text-right text-muted">{formatDateTime(lastCheckedAt)}</dd>
+                  <dd className="min-w-0 break-words text-right text-muted">{formatDateTime(lastCheckedAt)}</dd>
                 </div>
-                <div className="flex items-center justify-between gap-3 py-1">
+                <div className="flex flex-wrap items-center justify-between gap-3 py-1">
                   <dt className="font-display text-[8px] uppercase tracking-wider text-muted">Platform</dt>
-                  <dd className="text-right uppercase text-muted">{platform}</dd>
+                  <dd className="min-w-0 break-words text-right uppercase text-muted">{platform}</dd>
                 </div>
               </dl>
 
               {platform === "android" ? (
-                <p className="text-[9px] leading-relaxed text-muted">
-                  Android note: the downloaded APK is signed for {getExpectedAndroidPackage()}. Android may ask you to allow
-                  installs from this app. Signature continuity is required (release cert SHA-256: {ANDROID_RELEASE_CERT_SHA256.slice(0, 16)}â€¦).
+                <p className="min-w-0 break-words text-[9px] leading-relaxed text-muted">
+                  Android note: the downloaded APK is signed for {getExpectedAndroidPackage()}. Android may ask you to allow installs from this app. The update must be signed with the same release certificate as the installed app (SHA-256 prefix: {ANDROID_RELEASE_CERT_SHA256.slice(0, 16)}...).
                 </p>
               ) : null}
             </div>
           </Panel>
 
-          <Panel className="overflow-hidden">
+          <Panel className="min-w-0 overflow-hidden">
             <SectionHeading
               kicker="Data layer"
               title="Storage"
@@ -831,7 +831,7 @@ export function SettingsPage() {
             </dl>
           </Panel>
 
-          <Panel className="overflow-hidden">
+          <Panel className="min-w-0 overflow-hidden">
             <SectionHeading kicker="Platforms" title="Targets" showLed={false} />
             <ul>
               <li className="flex items-center gap-3 border-t-[3px] border-line px-4 py-3">

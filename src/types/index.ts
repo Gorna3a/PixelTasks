@@ -1,4 +1,4 @@
-export type { PageId } from "./navigation";
+export type { PageId, AuthPageId, AppRoute } from "./navigation";
 export type { Project, ProjectDraft, ProjectPreview } from "./project";
 export type { Tag, TagDraft } from "./tag";
 export type {

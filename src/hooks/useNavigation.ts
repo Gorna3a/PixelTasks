@@ -1,23 +1,29 @@
 import { useCallback, useEffect, useState } from "react";
 import { isPageId, NAV_ITEMS_BY_ID } from "../config/navigation";
-import type { PageId } from "../types";
+import type { AppRoute, AuthPageId, PageId } from "../types";
 
-interface Route {
-  page: PageId;
-  projectId: string | null;
+const AUTH_PAGES = new Set<AuthPageId>(["welcome", "login", "signup"]);
+
+function isAuthPageId(value: string): value is AuthPageId {
+  return AUTH_PAGES.has(value as AuthPageId);
 }
 
-function readRouteFromHash(): Route {
+function readRouteFromHash(): AppRoute {
   const candidate = window.location.hash.replace(/^#\/?/, "");
   const segments = candidate.split("/").filter((segment) => segment.length > 0);
-  const page = isPageId(segments[0] ?? "") ? (segments[0] as PageId) : "home";
-  const projectId = page === "projects" && segments[1] ? segments[1] : null;
+  const first = segments[0] ?? "home";
 
-  return { page, projectId };
+  if (isAuthPageId(first)) {
+    return { kind: "auth", page: first };
+  }
+
+  const page = isPageId(first) ? (first as PageId) : "home";
+  const projectId = page === "projects" && segments[1] ? segments[1] : null;
+  return { kind: "app", page, projectId };
 }
 
 export function useNavigation() {
-  const [route, setRoute] = useState<Route>(readRouteFromHash);
+  const [route, setRoute] = useState<AppRoute>(readRouteFromHash);
 
   useEffect(() => {
     const syncWithHash = () => setRoute(readRouteFromHash());
@@ -26,14 +32,29 @@ export function useNavigation() {
   }, []);
 
   useEffect(() => {
-    window.scrollTo(0, 0);
-    document.title = `${NAV_ITEMS_BY_ID[route.page].label} // PixelTasks`;
-  }, [route.page]);
+    if (route.kind === "app") {
+      window.scrollTo(0, 0);
+      document.title = `${NAV_ITEMS_BY_ID[route.page].label} // PixelTasks`;
+    } else {
+      const label = route.page === "welcome" ? "Welcome" : route.page === "login" ? "Sign in" : "Create account";
+      window.scrollTo(0, 0);
+      document.title = `${label} // PixelTasks`;
+    }
+  }, [route]);
 
   const navigate = useCallback((page: PageId) => {
     const nextHash = `#/${page}`;
     if (window.location.hash === nextHash) {
-      setRoute({ page, projectId: null });
+      setRoute({ kind: "app", page, projectId: null });
+      return;
+    }
+    window.location.hash = nextHash;
+  }, []);
+
+  const navigateToAuth = useCallback((page: AuthPageId) => {
+    const nextHash = `#/${page}`;
+    if (window.location.hash === nextHash) {
+      setRoute({ kind: "auth", page });
       return;
     }
     window.location.hash = nextHash;
@@ -43,5 +64,5 @@ export function useNavigation() {
     window.location.hash = `#/projects/${projectId}`;
   }, []);
 
-  return { activePage: route.page, projectId: route.projectId, navigate, navigateToProject };
+  return { route, navigate, navigateToAuth, navigateToProject };
 }
