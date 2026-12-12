@@ -24,6 +24,17 @@ export function getConfiguredRedirectUri(): string {
   return trimmed || DEFAULT_OAUTH_CALLBACK_URI;
 }
 
+export function isProviderOAuthConfigured(provider: Provider): boolean {
+  const env = (import.meta as any).env ?? {};
+  if (provider === "google") {
+    return typeof env.VITE_GOOGLE_OAUTH_CLIENT_ID === "string" && env.VITE_GOOGLE_OAUTH_CLIENT_ID.trim().length > 0;
+  }
+  return (
+    typeof env.VITE_GITHUB_OAUTH_CLIENT_ID === "string" && env.VITE_GITHUB_OAUTH_CLIENT_ID.trim().length > 0 &&
+    typeof env.VITE_GITHUB_OAUTH_EXCHANGE_URL === "string" && env.VITE_GITHUB_OAUTH_EXCHANGE_URL.trim().length > 0
+  );
+}
+
 export function parseOAuthCallbackUrl(urlString: string): ParsedOAuthCallback {
   let url: URL;
   try { url = new URL(urlString); } catch { throw new Error("Invalid OAuth callback URL."); }

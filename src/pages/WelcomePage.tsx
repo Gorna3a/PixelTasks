@@ -1,8 +1,10 @@
+import { isTauri } from "@tauri-apps/api/core";
 import { Logo } from "../components/ui/Logo";
 import { Button } from "../components/ui/Button";
 import { Panel } from "../components/ui/Panel";
 import { SectionHeading } from "../components/ui/SectionHeading";
 import { useAuth } from "../hooks/useAuth";
+import { isProviderOAuthConfigured } from "../services/firebase/oauthCore";
 import type { AuthPageId } from "../types";
 
 interface Props {
@@ -13,6 +15,10 @@ interface Props {
 export function WelcomePage({ onNavigateAuth, onContinueLocal }: Props) {
   const { available, error, clearError, signInGoogle, signInGithub, loading } = useAuth();
   const busy = loading;
+  const native = isTauri();
+  const googleAvailable = !native || isProviderOAuthConfigured("google");
+  const githubAvailable = !native || isProviderOAuthConfigured("github");
+  const oauthUnavailableOnNative = native && (!googleAvailable || !githubAvailable);
 
   const handleOAuth = async (fn: () => Promise<void>) => {
     clearError();
@@ -53,12 +59,17 @@ export function WelcomePage({ onNavigateAuth, onContinueLocal }: Props) {
                 </p>
               ) : (
                 <div className="space-y-2">
-                  <Button variant="secondary" className="w-full" onClick={() => void handleOAuth(() => signInGoogle())} disabled={busy}>
+                  <Button variant="secondary" className="w-full" onClick={() => void handleOAuth(() => signInGoogle())} disabled={busy || !googleAvailable}>
                     Continue with Google
                   </Button>
-                  <Button variant="secondary" className="w-full" onClick={() => void handleOAuth(() => signInGithub())} disabled={busy}>
+                  <Button variant="secondary" className="w-full" onClick={() => void handleOAuth(() => signInGithub())} disabled={busy || !githubAvailable}>
                     Continue with GitHub
                   </Button>
+                  {oauthUnavailableOnNative ? (
+                    <p className="text-[10px] leading-relaxed text-muted">
+                      Google/GitHub sign-in is not configured in this Android build yet. Email sign-in and local mode still work.
+                    </p>
+                  ) : null}
                   <Button variant="primary" className="w-full" onClick={() => onNavigateAuth("login")} disabled={busy}>
                     Continue with Email
                   </Button>
