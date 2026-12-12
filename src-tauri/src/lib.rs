@@ -8,6 +8,13 @@ fn cleanup_update_file(path: String) -> Result<(), String> {
 }
 
 #[tauri::command]
+fn get_file_size(path: String) -> Result<u64, String> {
+    let p = std::path::PathBuf::from(&path);
+    let meta = std::fs::metadata(&p).map_err(|e| e.to_string())?;
+    Ok(meta.len())
+}
+
+#[tauri::command]
 fn get_app_platform() -> String {
     #[cfg(target_os = "android")]
     {
@@ -99,7 +106,8 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             get_app_platform,
             install_android_apk,
-            cleanup_update_file
+            cleanup_update_file,
+            get_file_size
         ])
         .run(tauri::generate_context!())
         .expect("error while running PixelTasks");

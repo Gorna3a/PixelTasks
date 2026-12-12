@@ -173,6 +173,11 @@ async function cleanupUpdateFile(path: string): Promise<void> {
   }
 }
 
+async function getFileSize(path: string): Promise<number> {
+  const size = await invoke<number>("get_file_size", { path });
+  return typeof size === "number" && Number.isFinite(size) ? size : 0;
+}
+
 export async function downloadAndroidApk(
   release: ReleaseInfo,
   onProgress: (p: UpdateProgress) => void,
@@ -194,24 +199,44 @@ export async function downloadAndroidApk(
   let lastTotal = release.assetSize ?? 0;
   let lastDownloaded = 0;
   try {
-    await download(release.assetUrl, destination, ({ progressTotal, total }) => {
-      lastDownloaded = progressTotal;
-      lastTotal = total || lastTotal;
-      onProgress({ downloaded: progressTotal, total: lastTotal });
+    await download(release.assetUrl, destination, (event) => {
+      const payload = event as unknown as { progressTotal?: number; progress?: number; total?: number };
+      const downloaded = Number(payload.progressTotal ?? payload.progress ?? 0);
+      const total = Number(payload.total ?? 0);
+      if (Number.isFinite(downloaded) && downloaded >= 0) lastDownloaded = downloaded;
+      if (Number.isFinite(total) && total > 0) lastTotal = total;
+      onProgress({
+        downloaded: Math.max(0, lastDownloaded),
+        total: Math.max(0, lastTotal),
+      });
     });
   } catch (error) {
     await cleanupUpdateFile(destination);
     throw error;
   }
 
-  if (release.assetSize && lastDownloaded > 0 && lastDownloaded !== release.assetSize) {
-    await cleanupUpdateFile(destination);
-    throw new Error("Downloaded APK size does not match the release asset size.");
+  let actualSize = 0;
+  try {
+    actualSize = await getFileSize(destination);
+  } catch {
+    // Fall back to the downloaded byte count from progress events.
+    actualSize = lastDownloaded;
   }
-  if (release.assetSize && lastTotal > 0 && lastTotal !== release.assetSize) {
+
+  if (actualSize <= 0) {
     await cleanupUpdateFile(destination);
-    throw new Error("Downloaded APK size does not match the expected release asset size.");
+    throw new Error("Downloaded APK is empty. Please try again.");
   }
+
+  if (release.assetSize && actualSize !== release.assetSize) {
+    await cleanupUpdateFile(destination);
+    throw new Error(
+      `Downloaded APK size mismatch (expected ${release.assetSize} bytes, got ${actualSize} bytes). Please try again.`,
+    );
+  }
+
+  // Ensure the UI shows a completed bar even if progress callbacks were sparse.
+  onProgress({ downloaded: actualSize, total: release.assetSize ?? lastTotal ?? actualSize });
 
   return destination;
 }

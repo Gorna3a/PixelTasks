@@ -297,11 +297,13 @@ export function SettingsPage() {
         const apkPath = await downloadAndroidApk(availableRelease, (p) => setProgress(p));
         setUpdateStatus("installing");
         setUpdateMessage(
-          "APK downloaded. Android will ask for install permission/confirmation. If install is blocked, allow PixelTasks to install unknown apps in system settings.",
+          "APK downloaded and verified. Launching Android installer... If prompted, allow PixelTasks to install unknown apps.",
         );
         await installAndroidApk(apkPath);
         setUpdateStatus("installed");
-        setUpdateMessage("Installer launched. Confirm the Android installation prompt to finish updating.");
+        setUpdateMessage(
+          "Installer launched. Confirm the Android prompt to finish updating. PixelTasks may close during installation ? this is normal.",
+        );
         return;
       }
 
@@ -450,8 +452,8 @@ export function SettingsPage() {
           <Panel className="overflow-hidden">
             <SectionHeading kicker="Software" title="Updates" action={<span className="pixel-status-led" aria-hidden="true" />} />
             <div className="space-y-3 px-4 py-4">
-              <div className="flex items-start justify-between gap-3">
-                <div>
+              <div className="flex flex-wrap items-start justify-between gap-3">
+                <div className="min-w-0">
                   <p className="font-display text-[9px] uppercase tracking-wider text-muted">Current version</p>
                   <p className="mt-1 font-pixel text-[12px] uppercase tracking-[0.06em]">v{currentVersion}</p>
                 </div>
@@ -483,12 +485,13 @@ export function SettingsPage() {
               </div>
 
               {progress && (updateStatus === "downloading" || updateStatus === "installing" || updateStatus === "installed") ? (
-                <div className="border-[2px] border-line bg-surface-2 p-2">
-                  <div className="flex justify-between gap-3 font-display text-[8px] uppercase tracking-[0.08em] text-muted">
-                    <span>Download progress</span>
-                    <span>
+                <div className="min-w-0 border-[2px] border-line bg-surface-2 p-2">
+                  <div className="flex flex-wrap items-start justify-between gap-x-3 gap-y-1 font-display text-[8px] uppercase tracking-[0.08em] text-muted">
+                    <span className="min-w-0">Download progress</span>
+                    <span className="min-w-0 max-w-full break-all text-right">
                       {formatBytes(progress.downloaded)}
                       {progress.total > 0 ? ` / ${formatBytes(progress.total)}` : ""}
+                      {progress.total > 0 ? ` (${Math.min(100, Math.round((progress.downloaded / progress.total) * 100))}%)` : ""}
                     </span>
                   </div>
                   <div className="mt-2 h-3 border-[2px] border-line bg-page p-[2px]">
@@ -507,16 +510,16 @@ export function SettingsPage() {
               ) : null}
 
               {availableRelease ? (
-                <div className="border-[2px] border-line bg-page p-3">
+                <div className="min-w-0 border-[2px] border-line bg-page p-3">
                   <p className="font-display text-[9px] uppercase tracking-wider text-muted">New version</p>
-                  <p className="mt-1 font-pixel text-[11px] uppercase tracking-[0.05em]">v{availableRelease.version}</p>
+                  <p className="mt-1 break-words font-pixel text-[11px] uppercase tracking-[0.05em]">v{availableRelease.version}</p>
                   {availableRelease.assetName ? (
-                    <p className="mt-2 text-[10px] leading-relaxed text-muted">Asset: {availableRelease.assetName}</p>
+                    <p className="mt-2 break-all text-[10px] leading-relaxed text-muted">Asset: {availableRelease.assetName}</p>
                   ) : null}
                   {availableRelease.notes ? (
                     <div className="mt-2 border-t-2 border-line/30 pt-2">
                       <p className="font-display text-[8px] uppercase tracking-wider text-muted">Release notes</p>
-                      <pre className="mt-2 whitespace-pre-wrap font-mono text-[10px] leading-relaxed text-muted">
+                      <pre className="mt-2 max-w-full overflow-x-auto whitespace-pre-wrap break-words font-mono text-[10px] leading-relaxed text-muted">
                         {availableRelease.notes}
                       </pre>
                     </div>
