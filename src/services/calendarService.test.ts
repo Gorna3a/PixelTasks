@@ -17,6 +17,7 @@ function task(overrides: Partial<Task>): Task {
     status: overrides.completed ? "done" : "todo",
     subtasks: [],
     recurrence: "none",
+    recurrenceAnchorDay: null,
     recurrenceSourceId: null,
     ...overrides,
   };

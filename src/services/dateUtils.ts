@@ -60,16 +60,23 @@ export function addDays(dateKey: string, delta: number): string {
 /**
  * Adds calendar months while keeping the original day-of-month when possible.
  * Months that are too short clamp to their last valid day, e.g. Jan 31 -> Feb 28/29.
+ * Pass `preferredDay` to restore the intended day for recurring chains, e.g.
+ * Feb 28 + 1 month with preferredDay 31 -> Mar 31.
  */
-export function addMonthsClamped(dateKey: string, delta: number): string {
+export function addMonthsClamped(dateKey: string, delta: number, preferredDay?: number): string {
   const date = parseDateKey(dateKey);
   if (!date) return dateKey;
 
   const target = new Date(date.getFullYear(), date.getMonth() + delta, 1);
   const lastDay = new Date(target.getFullYear(), target.getMonth() + 1, 0).getDate();
-  return toDateKey(
-    new Date(target.getFullYear(), target.getMonth(), Math.min(date.getDate(), lastDay)),
-  );
+  const day =
+    preferredDay !== undefined &&
+    Number.isInteger(preferredDay) &&
+    preferredDay >= 1 &&
+    preferredDay <= 31
+      ? preferredDay
+      : date.getDate();
+  return toDateKey(new Date(target.getFullYear(), target.getMonth(), Math.min(day, lastDay)));
 }
 
 export function startOfWeek(dateKey: string): string {

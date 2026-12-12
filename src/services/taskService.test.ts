@@ -31,6 +31,7 @@ function sampleTask(overrides: Partial<Task> = {}): Task {
     status: "todo",
     subtasks: [],
     recurrence: "none",
+    recurrenceAnchorDay: null,
     recurrenceSourceId: null,
     ...overrides,
   };
@@ -63,6 +64,7 @@ test("createTaskInList creates a todo task with optional project and due date", 
   assert.equal(tasks[0].completed, false);
   assert.deepEqual(tasks[0].subtasks, []);
   assert.equal(tasks[0].recurrence, "none");
+  assert.equal(tasks[0].recurrenceAnchorDay, null);
   assert.equal(tasks[0].recurrenceSourceId, null);
 });
 
@@ -84,6 +86,20 @@ test("createTaskInList stores checklist items and recurrence settings", () => {
     { id: "b", title: "Second step", completed: false },
   ]);
   assert.equal(tasks[0].recurrence, "weekly");
+  assert.equal(tasks[0].recurrenceAnchorDay, null);
+});
+
+test("createTaskInList stores the monthly anchor day from the due date", () => {
+  const tasks = createTaskInList([], {
+    title: "Monthly close",
+    description: "",
+    priority: "medium",
+    dueDate: "2026-01-31",
+    recurrence: "monthly",
+  });
+
+  assert.equal(tasks[0].recurrence, "monthly");
+  assert.equal(tasks[0].recurrenceAnchorDay, 31);
 });
 
 test("updateTaskInList preserves identity and updates fields", () => {
@@ -206,10 +222,12 @@ test("normalizeStoredTasks migrates legacy tasks safely", () => {
   assert.equal(migrated[0].projectId, null);
   assert.deepEqual(migrated[0].subtasks, []);
   assert.equal(migrated[0].recurrence, "none");
+  assert.equal(migrated[0].recurrenceAnchorDay, null);
   assert.equal(migrated[0].recurrenceSourceId, null);
   assert.equal(migrated[1].status, "todo");
   assert.equal(migrated[1].dueDate, null);
   assert.deepEqual(migrated[1].subtasks, []);
+  assert.equal(migrated[1].recurrenceAnchorDay, null);
 });
 
 test("normalizeStoredTasks sanitizes checklist entries and recurrence values", () => {
@@ -229,13 +247,38 @@ test("normalizeStoredTasks sanitizes checklist entries and recurrence values", (
         null,
       ],
       recurrence: "yearly",
+      recurrenceAnchorDay: 31,
       recurrenceSourceId: 42,
     },
   ]);
 
   assert.deepEqual(normalized[0].subtasks, [{ id: "s1", title: "Valid", completed: true }]);
   assert.equal(normalized[0].recurrence, "none");
+  assert.equal(normalized[0].recurrenceAnchorDay, null);
   assert.equal(normalized[0].recurrenceSourceId, null);
+});
+
+test("normalizeStoredTasks preserves a valid monthly anchor and drops invalid ones", () => {
+  const base = {
+    title: "Monthly",
+    priority: "medium",
+    completed: false,
+    createdAt: "2026-01-01T00:00:00.000Z",
+    updatedAt: "2026-01-01T00:00:00.000Z",
+    dueDate: "2026-01-31",
+    recurrence: "monthly",
+  };
+
+  const normalized = normalizeStoredTasks([
+    { ...base, id: "valid", recurrenceAnchorDay: 31 },
+    { ...base, id: "invalid", recurrenceAnchorDay: 99 },
+    { ...base, id: "missing" },
+  ]);
+
+  assert.deepEqual(
+    normalized.map((task) => task.recurrenceAnchorDay),
+    [31, null, null],
+  );
 });
 
 test("subtask progress and toggles are independent from the parent task", () => {
@@ -312,17 +355,222 @@ test("deleting a recurrence source clears dangling reference on later occurrence
 test("nextRecurrenceDateKey calculates daily, weekly and monthly dates", () => {
   assert.equal(nextRecurrenceDateKey("2026-12-31", "daily", "2026-01-01"), "2027-01-01");
   assert.equal(nextRecurrenceDateKey("2026-12-01", "weekly", "2026-01-01"), "2026-12-08");
-  assert.equal(nextRecurrenceDateKey("2026-12-15", "monthly", "2026-01-01"), "2027-01-15");
+  assert.equal(nextRecurrenceDateKey("2026-12-15", "monthly", "2026-01-01", 15), "2027-01-15");
   assert.equal(nextRecurrenceDateKey(null, "none", "2026-01-01"), null);
   assert.equal(nextRecurrenceDateKey(null, "daily", "2026-05-10"), "2026-05-11");
   assert.equal(nextRecurrenceDateKey("not-a-date", "weekly", "2026-05-10"), "2026-05-17");
 });
 
 test("monthly recurrence clamps to the last valid day of short months", () => {
-  assert.equal(nextRecurrenceDateKey("2026-01-31", "monthly", "2026-01-01"), "2026-02-28");
-  assert.equal(nextRecurrenceDateKey("2024-01-31", "monthly", "2024-01-01"), "2024-02-29");
-  assert.equal(nextRecurrenceDateKey("2026-03-31", "monthly", "2026-01-01"), "2026-04-30");
-  assert.equal(nextRecurrenceDateKey("2026-12-31", "monthly", "2026-01-01"), "2027-01-31");
+  assert.equal(nextRecurrenceDateKey("2026-01-31", "monthly", "2026-01-01", 31), "2026-02-28");
+  assert.equal(nextRecurrenceDateKey("2026-02-28", "monthly", "2026-01-01", 31), "2026-03-31");
+  assert.equal(nextRecurrenceDateKey("2026-03-31", "monthly", "2026-01-01", 31), "2026-04-30");
+  assert.equal(nextRecurrenceDateKey("2024-01-31", "monthly", "2024-01-01", 31), "2024-02-29");
+  assert.equal(nextRecurrenceDateKey("2024-02-29", "monthly", "2024-01-01", 31), "2024-03-31");
+  assert.equal(nextRecurrenceDateKey("2026-12-31", "monthly", "2026-01-01", 31), "2027-01-31");
+});
+
+test("monthly recurrence restores the anchor after short months", () => {
+  let tasks = [
+    sampleTask({
+      id: "january",
+      dueDate: "2026-01-31",
+      recurrence: "monthly",
+      recurrenceAnchorDay: 31,
+    }),
+  ];
+
+  tasks = toggleTaskInList(tasks, "january", new Date(2026, 0, 31, 9, 0, 0));
+  const february = tasks.find((task) => task.recurrenceSourceId === "january");
+  assert.ok(february);
+  assert.equal(february.dueDate, "2026-02-28");
+  assert.equal(february.recurrenceAnchorDay, 31);
+
+  tasks = toggleTaskInList(tasks, february.id, new Date(2026, 1, 28, 9, 0, 0));
+  const march = tasks.find((task) => task.recurrenceSourceId === february.id);
+  assert.ok(march);
+  assert.equal(march.dueDate, "2026-03-31");
+  assert.equal(march.recurrenceAnchorDay, 31);
+
+  tasks = toggleTaskInList(tasks, march.id, new Date(2026, 2, 31, 9, 0, 0));
+  const april = tasks.find((task) => task.recurrenceSourceId === march.id);
+  assert.ok(april);
+  assert.equal(april.dueDate, "2026-04-30");
+  assert.equal(april.recurrenceAnchorDay, 31);
+
+  tasks = toggleTaskInList(tasks, april.id, new Date(2026, 3, 30, 9, 0, 0));
+  const may = tasks.find((task) => task.recurrenceSourceId === april.id);
+  assert.ok(may);
+  assert.equal(may.dueDate, "2026-05-31");
+});
+
+test("monthly recurrence restores the anchor across leap years", () => {
+  let tasks = [
+    sampleTask({
+      id: "leap-january",
+      dueDate: "2024-01-31",
+      recurrence: "monthly",
+      recurrenceAnchorDay: 31,
+    }),
+  ];
+
+  tasks = toggleTaskInList(tasks, "leap-january", new Date(2024, 0, 31, 9, 0, 0));
+  const february = tasks.find((task) => task.recurrenceSourceId === "leap-january");
+  assert.ok(february);
+  assert.equal(february.dueDate, "2024-02-29");
+  assert.equal(february.recurrenceAnchorDay, 31);
+
+  tasks = toggleTaskInList(tasks, february.id, new Date(2024, 1, 29, 9, 0, 0));
+  const march = tasks.find((task) => task.recurrenceSourceId === february.id);
+  assert.ok(march);
+  assert.equal(march.dueDate, "2024-03-31");
+});
+
+test("consecutive completions create exactly one successor each time", () => {
+  let tasks = [
+    sampleTask({ id: "occurrence-1", dueDate: "2026-01-10", recurrence: "weekly" }),
+  ];
+  let currentId = "occurrence-1";
+
+  for (let index = 2; index <= 4; index += 1) {
+    const before = tasks.length;
+    tasks = toggleTaskInList(tasks, currentId, new Date(2026, 0, 9 + index, 9, 0, 0));
+    assert.equal(tasks.length, before + 1);
+
+    const next = tasks.find((task) => task.recurrenceSourceId === currentId);
+    assert.ok(next);
+    assert.notEqual(next.id, currentId);
+    assert.equal(next.completed, false);
+    assert.equal(next.status, "todo");
+    currentId = next.id;
+  }
+
+  assert.equal(tasks.length, 4);
+  assert.equal(tasks.filter((task) => task.completed).length, 3);
+  assert.equal(tasks.filter((task) => !task.completed).length, 1);
+  assert.deepEqual(
+    tasks.map((task) => task.dueDate).sort(),
+    ["2026-01-10", "2026-01-17", "2026-01-24", "2026-01-31"],
+  );
+});
+
+test("monthly anchor survives storage normalization between occurrences", () => {
+  const [created] = createTaskInList([], {
+    title: "Monthly persistence",
+    description: "",
+    priority: "medium",
+    dueDate: "2026-01-31",
+    recurrence: "monthly",
+  });
+
+  const completed = toggleTaskInList([created], created.id, new Date(2026, 0, 31, 9, 0, 0));
+  const reloaded = normalizeStoredTasks(JSON.parse(JSON.stringify(completed)) as unknown);
+  const february = reloaded.find((task) => task.recurrenceSourceId === created.id);
+  assert.ok(february);
+  assert.equal(february.dueDate, "2026-02-28");
+  assert.equal(february.recurrenceAnchorDay, 31);
+
+  const afterFebruary = toggleTaskInList(reloaded, february.id, new Date(2026, 1, 28, 9, 0, 0));
+  const march = afterFebruary.find((task) => task.recurrenceSourceId === february.id);
+  assert.ok(march);
+  assert.equal(march.dueDate, "2026-03-31");
+  assert.equal(march.recurrenceAnchorDay, 31);
+});
+
+test("legacy monthly tasks without an anchor infer it safely on completion", () => {
+  const legacy = sampleTask({
+    id: "legacy-monthly",
+    dueDate: "2026-01-31",
+    recurrence: "monthly",
+    recurrenceAnchorDay: null,
+  });
+
+  const completed = toggleTaskInList([legacy], "legacy-monthly", new Date(2026, 0, 31, 9, 0, 0));
+  const next = completed.find((task) => task.recurrenceSourceId === "legacy-monthly");
+  assert.ok(next);
+  assert.equal(next.dueDate, "2026-02-28");
+  assert.equal(next.recurrenceAnchorDay, 31);
+
+  const afterNext = toggleTaskInList(completed, next.id, new Date(2026, 1, 28, 9, 0, 0));
+  assert.equal(
+    afterNext.find((task) => task.recurrenceSourceId === next.id)?.dueDate,
+    "2026-03-31",
+  );
+});
+
+test("legacy tasks with an already-clamped date use that date as the safe anchor", () => {
+  const legacy = sampleTask({
+    id: "drifted",
+    dueDate: "2026-02-28",
+    recurrence: "monthly",
+    recurrenceAnchorDay: null,
+  });
+
+  const completed = toggleTaskInList([legacy], "drifted", new Date(2026, 1, 28, 9, 0, 0));
+  const next = completed.find((task) => task.recurrenceSourceId === "drifted");
+  assert.ok(next);
+  assert.equal(next.dueDate, "2026-03-28");
+  assert.equal(next.recurrenceAnchorDay, 28);
+});
+
+test("legacy monthly successors recover the anchor from their source occurrence", () => {
+  const source = sampleTask({
+    id: "legacy-source",
+    dueDate: "2026-01-31",
+    recurrence: "monthly",
+    recurrenceAnchorDay: null,
+    completed: true,
+    status: "done",
+  });
+  const successor = sampleTask({
+    id: "legacy-successor",
+    dueDate: "2026-02-28",
+    recurrence: "monthly",
+    recurrenceAnchorDay: null,
+    recurrenceSourceId: "legacy-source",
+  });
+
+  const completed = toggleTaskInList(
+    [source, successor],
+    "legacy-successor",
+    new Date(2026, 1, 28, 9, 0, 0),
+  );
+  const next = completed.find((task) => task.recurrenceSourceId === "legacy-successor");
+  assert.ok(next);
+  assert.equal(next.dueDate, "2026-03-31");
+  assert.equal(next.recurrenceAnchorDay, 31);
+  assert.equal(
+    completed.find((task) => task.id === "legacy-successor")?.recurrenceAnchorDay,
+    31,
+  );
+});
+
+test("legacy successors with an edited due date keep the edited day", () => {
+  const source = sampleTask({
+    id: "edited-source",
+    dueDate: "2026-01-31",
+    recurrence: "monthly",
+    recurrenceAnchorDay: null,
+    completed: true,
+    status: "done",
+  });
+  const successor = sampleTask({
+    id: "edited-successor",
+    dueDate: "2026-02-15",
+    recurrence: "monthly",
+    recurrenceAnchorDay: null,
+    recurrenceSourceId: "edited-source",
+  });
+
+  const completed = toggleTaskInList(
+    [source, successor],
+    "edited-successor",
+    new Date(2026, 1, 15, 9, 0, 0),
+  );
+  const next = completed.find((task) => task.recurrenceSourceId === "edited-successor");
+  assert.ok(next);
+  assert.equal(next.dueDate, "2026-03-15");
+  assert.equal(next.recurrenceAnchorDay, 15);
 });
 
 test("completing a recurring task keeps history and creates the next occurrence", () => {
@@ -382,15 +630,54 @@ test("reopening and recompleting a recurring occurrence never duplicates the nex
 });
 
 test("moving between kanban columns creates at most one next occurrence", () => {
-  const now = new Date(2026, 0, 1, 9, 0, 0);
-  const source = sampleTask({ id: "kanban", dueDate: "2026-01-01", recurrence: "monthly" });
+  const now = new Date(2026, 0, 31, 9, 0, 0);
+  const source = sampleTask({
+    id: "kanban",
+    dueDate: "2026-01-31",
+    recurrence: "monthly",
+    recurrenceAnchorDay: 31,
+  });
 
   const moved = moveTaskToStatusInList([source], "kanban", "done", now);
   assert.equal(moved.length, 2);
-  assert.equal(moved.find((task) => task.recurrenceSourceId === "kanban")?.dueDate, "2026-02-01");
+  const february = moved.find((task) => task.recurrenceSourceId === "kanban");
+  assert.ok(february);
+  assert.equal(february.dueDate, "2026-02-28");
+  assert.equal(february.recurrenceAnchorDay, 31);
 
   const movedAgain = moveTaskToStatusInList(moved, "kanban", "done", now);
   assert.equal(movedAgain.length, 2);
+
+  const movedNext = moveTaskToStatusInList(moved, february.id, "done", now);
+  assert.equal(movedNext.length, 3);
+  const march = movedNext.find((task) => task.recurrenceSourceId === february.id);
+  assert.ok(march);
+  assert.equal(march.dueDate, "2026-03-31");
+});
+
+test("reopening and recompleting a monthly occurrence keeps its anchor and does not duplicate", () => {
+  const now = new Date(2026, 1, 28, 9, 0, 0);
+  const february = sampleTask({
+    id: "february",
+    dueDate: "2026-02-28",
+    recurrence: "monthly",
+    recurrenceAnchorDay: 31,
+  });
+
+  const completed = toggleTaskInList([february], "february", now);
+  assert.equal(completed.length, 2);
+
+  const reopened = toggleTaskInList(completed, "february", now);
+  assert.equal(reopened.length, 2);
+  assert.equal(reopened.find((task) => task.id === "february")?.completed, false);
+
+  const recompleted = toggleTaskInList(reopened, "february", now);
+  assert.equal(recompleted.length, 2);
+  assert.equal(recompleted.filter((task) => task.recurrenceSourceId === "february").length, 1);
+  assert.equal(
+    recompleted.find((task) => task.recurrenceSourceId === "february")?.dueDate,
+    "2026-03-31",
+  );
 });
 
 test("non-recurring tasks keep their existing single-record behavior", () => {
@@ -403,15 +690,31 @@ test("non-recurring tasks keep their existing single-record behavior", () => {
   assert.equal(completed[0].subtasks.length, 0);
 });
 
-test("editing a recurring task keeps recurrence settings stable", () => {
-  const original = sampleTask({ id: "monthly", recurrence: "monthly", dueDate: "2026-01-31" });
+test("editing a recurring task keeps recurrence settings and anchor stable", () => {
+  const original = sampleTask({
+    id: "monthly",
+    recurrence: "monthly",
+    dueDate: "2026-02-28",
+    recurrenceAnchorDay: 31,
+  });
 
-  const edited = updateTaskInList([original], "monthly", { title: "Updated title" })[0];
+  const edited = updateTaskInList([original], "monthly", {
+    title: "Updated title",
+    recurrence: "monthly",
+  })[0];
   assert.equal(edited.recurrence, "monthly");
-  assert.equal(edited.dueDate, "2026-01-31");
+  assert.equal(edited.dueDate, "2026-02-28");
+  assert.equal(edited.recurrenceAnchorDay, 31);
+  assert.equal(edited.id, original.id);
+
+  const next = toggleTaskInList([edited], "monthly", new Date(2026, 1, 28, 9, 0, 0)).find(
+    (task) => task.recurrenceSourceId === "monthly",
+  );
+  assert.equal(next?.dueDate, "2026-03-31");
 
   const retimed = updateTaskInList([edited], "monthly", { recurrence: "weekly" })[0];
   assert.equal(retimed.recurrence, "weekly");
+  assert.equal(retimed.recurrenceAnchorDay, null);
 });
 
 test("task search includes checklist item titles", () => {

@@ -30,6 +30,42 @@ export function isTaskRecurrence(value: unknown): value is TaskRecurrence {
   return typeof value === "string" && (VALID_RECURRENCES as string[]).includes(value);
 }
 
+export function normalizeRecurrenceAnchorDay(value: unknown): number | null {
+  return typeof value === "number" && Number.isInteger(value) && value >= 1 && value <= 31
+    ? value
+    : null;
+}
+
+function dayOfDateKey(value: string | null | undefined): number | null {
+  if (!isDateKey(value)) return null;
+  return Number(value.slice(8, 10));
+}
+
+function resolveMonthlyAnchorDay(
+  tasks: Task[],
+  task: Task,
+  fallbackDateKey: string,
+): number | null {
+  const explicitAnchor = normalizeRecurrenceAnchorDay(task.recurrenceAnchorDay);
+  if (explicitAnchor !== null) return explicitAnchor;
+
+  // Legacy occurrences have no anchor yet. If this task was generated from a
+  // previous monthly occurrence, recover the intended day when the current due
+  // date is exactly that month's clamped projection (e.g. Jan 31 -> Feb 28).
+  const source = task.recurrenceSourceId
+    ? tasks.find((candidate) => candidate.id === task.recurrenceSourceId)
+    : undefined;
+  const sourceDay = dayOfDateKey(source?.dueDate);
+  if (source && sourceDay !== null) {
+    const projected = nextRecurrenceDateKey(source.dueDate, "monthly", fallbackDateKey, sourceDay);
+    if (projected === task.dueDate) {
+      return sourceDay;
+    }
+  }
+
+  return dayOfDateKey(task.dueDate) ?? dayOfDateKey(fallbackDateKey);
+}
+
 export const PRIORITY_ORDER: Record<string, number> = {
   high: 0,
   medium: 1,
@@ -117,6 +153,7 @@ export function subtaskProgress(subtasks: Subtask[]): {
 
 export function buildTask(draft: TaskDraft): Task {
   const now = new Date().toISOString();
+  const recurrence = isTaskRecurrence(draft.recurrence) ? draft.recurrence : "none";
 
   return {
     id: buildTaskId(),
@@ -130,7 +167,8 @@ export function buildTask(draft: TaskDraft): Task {
     projectId: draft.projectId ?? null,
     status: "todo",
     subtasks: normalizeSubtasks(draft.subtasks),
-    recurrence: isTaskRecurrence(draft.recurrence) ? draft.recurrence : "none",
+    recurrence,
+    recurrenceAnchorDay: recurrence === "monthly" ? dayOfDateKey(draft.dueDate) : null,
     recurrenceSourceId: null,
   };
 }
@@ -163,6 +201,8 @@ export function normalizeStoredTasks(stored: unknown): Task[] {
       continue;
     }
 
+    const recurrence = isTaskRecurrence(record.recurrence) ? record.recurrence : "none";
+
     normalized.push({
       id: record.id,
       title: record.title,
@@ -175,7 +215,9 @@ export function normalizeStoredTasks(stored: unknown): Task[] {
       projectId: typeof record.projectId === "string" ? record.projectId : null,
       status,
       subtasks: normalizeSubtasks(record.subtasks),
-      recurrence: isTaskRecurrence(record.recurrence) ? record.recurrence : "none",
+      recurrence,
+      recurrenceAnchorDay:
+        recurrence === "monthly" ? normalizeRecurrenceAnchorDay(record.recurrenceAnchorDay) : null,
       recurrenceSourceId:
         typeof record.recurrenceSourceId === "string" ? record.recurrenceSourceId : null,
     });
@@ -201,37 +243,54 @@ export function createTaskInList(tasks: Task[], draft: TaskDraft): Task[] {
 export function updateTaskInList(tasks: Task[], id: string, changes: TaskUpdate): Task[] {
   const now = new Date().toISOString();
 
-  return tasks.map((task) =>
-    task.id === id
-      ? {
-          ...task,
-          title: changes.title ?? task.title,
-          description:
-            changes.description !== undefined
-              ? changes.description.trim().length > 0
-                ? changes.description.trim()
-                : task.description
-              : task.description,
-          priority: changes.priority ?? task.priority,
-          dueDate: changes.dueDate !== undefined ? changes.dueDate : task.dueDate,
-          subtasks: changes.subtasks !== undefined ? normalizeSubtasks(changes.subtasks) : task.subtasks,
-          recurrence: isTaskRecurrence(changes.recurrence) ? changes.recurrence : task.recurrence,
-          completed: task.completed,
-          createdAt: task.createdAt,
-          updatedAt: now,
-        }
-      : task,
-  );
+  return tasks.map((task) => {
+    if (task.id !== id) return task;
+
+    const nextRecurrence = isTaskRecurrence(changes.recurrence)
+      ? changes.recurrence
+      : task.recurrence;
+    const nextDueDate = changes.dueDate !== undefined ? changes.dueDate : task.dueDate;
+    const dueDateChanged = changes.dueDate !== undefined && changes.dueDate !== task.dueDate;
+    const currentAnchorDay = normalizeRecurrenceAnchorDay(task.recurrenceAnchorDay);
+    const nextAnchorDay =
+      nextRecurrence === "monthly"
+        ? task.recurrence !== "monthly" || dueDateChanged || currentAnchorDay === null
+          ? dayOfDateKey(nextDueDate)
+          : currentAnchorDay
+        : null;
+
+    return {
+      ...task,
+      title: changes.title ?? task.title,
+      description:
+        changes.description !== undefined
+          ? changes.description.trim().length > 0
+            ? changes.description.trim()
+            : task.description
+          : task.description,
+      priority: changes.priority ?? task.priority,
+      dueDate: nextDueDate,
+      subtasks: changes.subtasks !== undefined ? normalizeSubtasks(changes.subtasks) : task.subtasks,
+      recurrence: nextRecurrence,
+      recurrenceAnchorDay: nextAnchorDay,
+      completed: task.completed,
+      createdAt: task.createdAt,
+      updatedAt: now,
+    };
+  });
 }
 
 /**
  * Computes the due date key for the next occurrence.
  * A missing/invalid due date falls back to `fallbackDateKey` (the completion day).
+ * Monthly recurrence reuses `anchorDay` so short months do not permanently drift
+ * the intended day (Jan 31 -> Feb 28 -> Mar 31).
  */
 export function nextRecurrenceDateKey(
   dueDate: string | null,
   recurrence: TaskRecurrence,
   fallbackDateKey: string,
+  anchorDay: number | null = null,
 ): string | null {
   if (recurrence === "none") return null;
 
@@ -239,7 +298,11 @@ export function nextRecurrenceDateKey(
 
   if (recurrence === "daily") return addDays(baseDateKey, 1);
   if (recurrence === "weekly") return addDays(baseDateKey, 7);
-  return addMonthsClamped(baseDateKey, 1);
+  return addMonthsClamped(
+    baseDateKey,
+    1,
+    normalizeRecurrenceAnchorDay(anchorDay) ?? undefined,
+  );
 }
 
 function cloneSubtasksForOccurrence(subtasks: Subtask[]): Subtask[] {
@@ -250,8 +313,18 @@ function cloneSubtasksForOccurrence(subtasks: Subtask[]): Subtask[] {
   }));
 }
 
-function buildNextOccurrence(task: Task, now: Date): Task {
-  const dueDate = nextRecurrenceDateKey(task.dueDate, task.recurrence, toDateKey(now));
+function buildNextOccurrence(task: Task, tasks: Task[], now: Date): Task {
+  const fallbackDateKey = toDateKey(now);
+  const anchorDay =
+    task.recurrence === "monthly"
+      ? resolveMonthlyAnchorDay(tasks, task, fallbackDateKey)
+      : null;
+  const dueDate = nextRecurrenceDateKey(
+    task.dueDate,
+    task.recurrence,
+    fallbackDateKey,
+    anchorDay,
+  );
 
   return {
     ...task,
@@ -262,6 +335,7 @@ function buildNextOccurrence(task: Task, now: Date): Task {
     updatedAt: now.toISOString(),
     dueDate,
     subtasks: cloneSubtasksForOccurrence(task.subtasks),
+    recurrenceAnchorDay: task.recurrence === "monthly" ? anchorDay : null,
     recurrenceSourceId: task.id,
   };
 }
@@ -271,6 +345,10 @@ function completeTaskInList(tasks: Task[], task: Task, now: Date): Task[] {
     ...task,
     status: "done",
     completed: true,
+    recurrenceAnchorDay:
+      task.recurrence === "monthly"
+        ? resolveMonthlyAnchorDay(tasks, task, toDateKey(now))
+        : null,
     updatedAt: now.toISOString(),
   };
   const updated = tasks.map((candidate) => (candidate.id === task.id ? completedTask : candidate));
@@ -284,7 +362,7 @@ function completeTaskInList(tasks: Task[], task: Task, now: Date): Task[] {
     return updated;
   }
 
-  return [buildNextOccurrence(completedTask, now), ...updated];
+  return [buildNextOccurrence(completedTask, tasks, now), ...updated];
 }
 
 export function toggleTaskInList(tasks: Task[], id: string, now = new Date()): Task[] {

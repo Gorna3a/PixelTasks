@@ -47,6 +47,7 @@ export interface Task {
   status: TaskStatus;
   subtasks: Subtask[];
   recurrence: TaskRecurrence;
+  recurrenceAnchorDay: number | null;
   recurrenceSourceId: string | null;
 }
 

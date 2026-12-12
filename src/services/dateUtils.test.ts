@@ -41,6 +41,14 @@ test("addMonthsClamped keeps the day and clamps short months", () => {
   assert.equal(addMonthsClamped("2026-12-15", 2), "2027-02-15");
 });
 
+test("addMonthsClamped restores an explicit preferred day", () => {
+  assert.equal(addMonthsClamped("2026-02-28", 1, 31), "2026-03-31");
+  assert.equal(addMonthsClamped("2024-02-29", 1, 31), "2024-03-31");
+  assert.equal(addMonthsClamped("2026-04-30", 1, 31), "2026-05-31");
+  assert.equal(addMonthsClamped("2026-01-31", 1, 31), "2026-02-28");
+  assert.equal(addMonthsClamped("2026-01-15", 1, 31), "2026-02-28");
+});
+
 test("week helpers return stable Sunday-start weeks", () => {
   assert.equal(startOfWeek("2026-12-05"), "2026-11-29");
   assert.deepEqual(getWeekDays("2026-12-05"), [
